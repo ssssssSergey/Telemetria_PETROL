@@ -8,6 +8,7 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from comun.rutas import archivo_canales_matematicos, carpeta_grabaciones
 from . import estilo
 from comun.canales import canal
+from comun.estilo import cargar_logo, icono_ventana
 from .dialogos import DialogoEscala, DialogoMatematicos
 from .dialogos_perfil import DialogoInforme, DialogoPerfil
 from .informe import DatosSesion, Informe
@@ -18,7 +19,6 @@ from .paneles import (BarraGraficas, Cabecera, PanelEstadisticas, PanelLateral, 
                       PestanaInforme, ZonaGraficas)
 from .sesion import (ABSCISAS, Abscisa, ConjuntoSesiones, DISTANCIA, TIEMPO, filtro_archivos, formato_distancia, formato_duracion,
                      sufijos_admitidos)
-from .widgets import cargar_logo, icono_ventana
 
 
 class Analizador(QtWidgets.QMainWindow):

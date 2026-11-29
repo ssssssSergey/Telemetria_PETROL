@@ -1,4 +1,4 @@
-"""Ventana del dashboard: cabecera de estado, instrumentos y barra de grabación."""
+"""Ventana del dashboard: cabecera de estado, instrumentos y panel de grabación."""
 from __future__ import annotations
 
 import math
@@ -9,72 +9,66 @@ from pathlib import Path
 from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt
 
+from comun.estilo import ALTO_LOGO, cargar_logo, icono_ventana
 from comun.rutas import carpeta_grabaciones
 from . import config as C
+from . import estilo
+from .dibujo import PanelTitulo
 from .fuente_mqtt import FuenteMQTT
 from .grabador import GrabadorCSV, marca_tiempo
-from .instrumentos import AvisoConexion, Casilla, Cuentarrevoluciones, Indicador, Instrumento, LineaNeon, LucesCambio, TituloGlitch
-from .neon import BotonNeon, CapaCRT, PanelNeon, Pintable, color, etiqueta, fuente
-
-ESTADOS = {"conexion": ("[ ●  SIN CONEXIÓN ]", C.ROJO, True),
-           "vivo": ("[ ●  EN VIVO ]", C.CIAN, True),
-           "sin_datos": ("[ ●  SIN DATOS ]", C.TENUE, False)}
+from .instrumentos import AvisoConexion, Cabecera, Casilla, Cuentarrevoluciones, Instrumento, LucesCambio
 
 
-class BarraGrabacion(PanelNeon):
-    """Carpeta, nombre, botones GRABAR/PARAR y «Guardar datos…», y su estado. Guarda también las filas en memoria."""
+class BarraGrabacion(PanelTitulo):
+    """Carpeta, nombre, botones GRABAR/PARAR y «Guardar datos…», y su estado. Guarda también las filas en memoria.
+    Los mensajes (grabación guardada, errores...) no se escriben aquí: salen por mensajeCambiado y la ventana los pone en la barra inferior."""
 
     grabacionCambiada = QtCore.pyqtSignal(bool)
+    mensajeCambiado = QtCore.pyqtSignal(str, bool, str)  # (texto, es error, detalle para el texto emergente)
 
     def __init__(self):
-        super().__init__(C.ACENTO, 18)
+        super().__init__("Grabación", (12, 10, 12, 10))
         self._grabador = GrabadorCSV()
         self._memoria: deque[dict] = deque(maxlen=C.MAX_FILAS_MEMORIA)
         self._carpeta = carpeta_grabaciones()
         self._pendiente = False  # Hay filas escritas sin volcar a disco
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(20, 12, 20, 12)
+        lay = self.cuerpo
         lay.setSpacing(8)
         rejilla = QtWidgets.QGridLayout()
         rejilla.setHorizontalSpacing(10)
         rejilla.setVerticalSpacing(8)
         rejilla.setColumnStretch(1, 1)
-        rejilla.addWidget(etiqueta("CARPETA", 12, C.CIAN, True, 1.5, True), 0, 0)
+        rejilla.addWidget(QtWidgets.QLabel("Carpeta:"), 0, 0, Qt.AlignmentFlag.AlignRight)
         self._campo_carpeta = QtWidgets.QLineEdit(str(self._carpeta))
         self._campo_carpeta.setReadOnly(True)
-        self._campo_carpeta.setFont(fuente(13, False, True))
         self._campo_carpeta.setToolTip("Carpeta donde se guardan las grabaciones")
         rejilla.addWidget(self._campo_carpeta, 0, 1)
-        self._b_carpeta = BotonNeon("Examinar…")
-        self._b_carpeta.setMinimumWidth(130)
+        self._b_carpeta = QtWidgets.QPushButton("Examinar…")
+        self._b_carpeta.setMinimumWidth(110)
         rejilla.addWidget(self._b_carpeta, 0, 2)
-        rejilla.addWidget(etiqueta("NOMBRE", 12, C.CIAN, True, 1.5, True), 1, 0)
+        rejilla.addWidget(QtWidgets.QLabel("Nombre:"), 1, 0, Qt.AlignmentFlag.AlignRight)
         self._campo_nombre = QtWidgets.QLineEdit()
-        self._campo_nombre.setFont(fuente(13, False, True))
         self._campo_nombre.setMaxLength(100)
         self._campo_nombre.setValidator(QtGui.QRegularExpressionValidator(
             QtCore.QRegularExpression(r'[^\\/:*?"<>|]*')))  # No deja escribir lo que Windows prohíbe en nombres
         self._campo_nombre.setPlaceholderText(f"Automático: fecha y hora al pulsar GRABAR (p. ej. {marca_tiempo()})")
         self._campo_nombre.setToolTip("Nombre del archivo CSV (sin extensión). Vacío = fecha y hora de cuando pulses GRABAR")
         rejilla.addWidget(self._campo_nombre, 1, 1)
-        rejilla.addWidget(etiqueta(".csv", 14, C.CIAN, True, 0.0, True), 1, 2)
-        self._b_grabar = BotonNeon("●  GRABAR", C.ACENTO, peligro=True)
+        rejilla.addWidget(QtWidgets.QLabel(".csv"), 1, 2)
+        self._b_grabar = QtWidgets.QPushButton("●  GRABAR")
+        self._b_grabar.setObjectName("grabar")
         self._b_grabar.setCheckable(True)
         self._b_grabar.setMinimumWidth(150)
-        self._b_guardar = BotonNeon("Guardar datos…")
-        self._b_guardar.setMinimumWidth(175)
+        self._b_guardar = QtWidgets.QPushButton("Guardar datos…")
+        self._b_guardar.setMinimumWidth(150)
+        self._b_guardar.setToolTip("Guarda en un CSV todo lo recibido desde que se abrió el programa (esté o no grabando)")
         for col, b in ((3, self._b_grabar), (4, self._b_guardar)):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Que la barra espaciadora no lo pulse sin querer
             b.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Expanding)
             rejilla.addWidget(b, 0, col, 2, 1)
         lay.addLayout(rejilla)
-        info = QtWidgets.QHBoxLayout()
-        self._lbl_info = etiqueta("Sin grabar", 13, C.TENUE, True, 0.0, True)
-        info.addWidget(self._lbl_info)
-        self._lbl_msg = etiqueta("", 13, C.CIAN, False, 0.0, True)
-        self._lbl_msg.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self._lbl_msg.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Preferred)
-        info.addWidget(self._lbl_msg, 1)
-        lay.addLayout(info)
+        self._lbl_info = QtWidgets.QLabel("Sin grabar")
+        lay.addWidget(self._lbl_info)
         self._b_carpeta.clicked.connect(self._elegir_carpeta)
         self._b_grabar.clicked.connect(self._alternar)
         self._b_guardar.clicked.connect(self._guardar_memoria)
@@ -103,22 +97,19 @@ class BarraGrabacion(PanelNeon):
             self._grabador.volcar()
             self._pendiente = False
         if self.grabando:
-            txt, col = f"●  Grabando en {self._grabador.ruta.name}  ·  {self._grabador.filas} filas", C.ROJO
-            self._b_grabar.update()
+            txt, css = f"●  Grabando en {self._grabador.ruta.name}  ·  {self._grabador.filas} filas", f"color: {estilo.ROJO}; font-weight: 700;"
         else:
-            txt, col = "Sin grabar", C.TENUE
+            txt, css = "Sin grabar", f"color: {estilo.TENUE};"
         txt += f"   |   {len(self._memoria)} filas en memoria"
         if txt != self._lbl_info.text():
             self._lbl_info.setText(txt)
-            self._lbl_info.setStyleSheet(f"color: {col}; background: transparent;")
+            self._lbl_info.setStyleSheet(css)
 
     def cerrar(self) -> None:
         self._grabador.parar()
 
     def mensaje(self, texto: str, error: bool = False, detalle: str | None = None) -> None:
-        self._lbl_msg.setText(texto)
-        self._lbl_msg.setToolTip(detalle or texto)  # Al pasar el ratón se ve completo (p. ej. la ruta)
-        self._lbl_msg.setStyleSheet(f"color: {C.ROJO if error else C.CIAN}; background: transparent;")
+        self.mensajeCambiado.emit(texto, error, detalle or texto)  # El detalle sale al pasar el ratón (p. ej. la ruta completa)
 
     # ----- Botones -----
     def _alternar(self, activo: bool) -> None:
@@ -178,10 +169,9 @@ class BarraGrabacion(PanelNeon):
         self.mensaje(f"Guardado: {destino.name} ({len(filas)} filas)", detalle=str(destino))
 
 
-class VentanaDashboard(Pintable, QtWidgets.QWidget):
-    """Ventana principal: pinta el fondo (degradado, rejilla, esquinas HUD) y reparte los datos a los instrumentos."""
-
-    SUAVIZADO = False
+class VentanaDashboard(QtWidgets.QMainWindow):
+    """Ventana principal, con el mismo aspecto que la del analizador: cabecera, paneles con barra de título y barra de estado.
+    Reparte los datos recibidos a los instrumentos."""
 
     def __init__(self, fuente_datos: FuenteMQTT):
         super().__init__()
@@ -190,58 +180,79 @@ class VentanaDashboard(Pintable, QtWidgets.QWidget):
         self._estado: str | None = None
         self._error = None
         self._hubo_fallo = False
-        self.setWindowTitle("UPM Motostudent Petrol - Telemetría")
+        logo = cargar_logo(ALTO_LOGO)
+        self.setWindowTitle(f"{estilo.NOMBRE_EQUIPO} - {estilo.SUBTITULO}")
+        self.setWindowIcon(icono_ventana(logo))
         self.resize(1320, 900)
-        self.setStyleSheet(C.HOJA)
-        self._construir()
-        self._capa = CapaCRT(self) if C.EFECTO_CRT else None
+        self.setStyleSheet(estilo.HOJA)
+        self._construir(logo)
         self._instrumentos: dict[str, Instrumento] = {C.VAR_RPM: self._taco, C.VAR_MARCHA: self._taco}
         fuente_datos.datoRecibido.connect(self._al_recibir, Qt.ConnectionType.QueuedConnection)
         fuente_datos.estadoConexion.connect(self._al_cambiar_conexion, Qt.ConnectionType.QueuedConnection)
-        self._barra.grabacionCambiada.connect(self._rec.setVisible)
+        self._barra.grabacionCambiada.connect(self._cabecera.poner_grabando)
+        self._barra.mensajeCambiado.connect(self._poner_mensaje)
+        self._poner_mensaje(f"Escuchando {C.BROKER}:{C.PUERTO}  ·  topic {C.TOPIC}", False, "Servidor MQTT al que se conecta (se cambia en dashboard/config.py)")
         QtGui.QShortcut(QtGui.QKeySequence("F11"), self).activated.connect(
             lambda: self.showNormal() if self.isFullScreen() else self.showFullScreen())
         self._temporizador = QtCore.QTimer(self)
         self._temporizador.timeout.connect(self._refrescar)
         self._temporizador.start(C.REFRESCO_MS)
 
-    def _construir(self) -> None:
-        principal = QtWidgets.QVBoxLayout(self)
-        principal.setContentsMargins(22, 16, 22, 18)
-        principal.setSpacing(10)
-        cabecera = QtWidgets.QHBoxLayout()
-        cabecera.addWidget(TituloGlitch("UPM MOTOSTUDENT PETROL", "// TELEMETRÍA EN VIVO"))
-        cabecera.addStretch(1)
-        self._rec = Indicador("[ ●  REC ]", C.ROJO)
-        self._rec.setVisible(False)
-        cabecera.addWidget(self._rec)
-        cabecera.addSpacing(18)
-        self._lbl_estado = Indicador(*ESTADOS["sin_datos"])
-        cabecera.addWidget(self._lbl_estado)
-        principal.addLayout(cabecera)
-        principal.addWidget(LineaNeon())
+    def _construir(self, logo) -> None:
+        self._cabecera = Cabecera(logo)
         self._aviso = AvisoConexion()
-        principal.addWidget(self._aviso)
-        self._luces = LucesCambio()
-        principal.addWidget(self._luces)
-        centro = QtWidgets.QHBoxLayout()
-        centro.setSpacing(16)
         self._taco = Cuentarrevoluciones()
-        centro.addWidget(self._taco, 5)
-        centro.addWidget(self._zona_casillas(), 6)
-        principal.addLayout(centro, 1)
+        self._luces = LucesCambio()
         self._barra = BarraGrabacion()
-        principal.addWidget(self._barra)
+        centro = QtWidgets.QWidget()
+        centro.setObjectName("fondo")
+        raiz = QtWidgets.QVBoxLayout(centro)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+        raiz.addWidget(self._cabecera)
+        cont = QtWidgets.QVBoxLayout()
+        cont.setContentsMargins(10, 10, 10, 8)
+        cont.setSpacing(8)
+        cont.addWidget(self._aviso)
+        cont.addLayout(self._zona_central(), 1)
+        cont.addWidget(self._barra)
+        raiz.addLayout(cont, 1)
+        self.setCentralWidget(centro)
+        self._msg = QtWidgets.QLabel()  # Mensajes en la barra inferior, como en el analizador
+        self._msg.setContentsMargins(6, 0, 0, 0)
+        self.statusBar().addWidget(self._msg, 1)
+
+    def _zona_central(self) -> QtWidgets.QHBoxLayout:
+        """A la izquierda el reloj con sus luces de cambio; a la derecha las variables que van llegando."""
+        reloj = PanelTitulo("Revoluciones y marcha", (10, 8, 10, 8))
+        barra_luces = QtWidgets.QFrame()  # Misma franja clara que las barras de herramientas del analizador
+        barra_luces.setObjectName("barra")
+        lay = QtWidgets.QVBoxLayout(barra_luces)
+        lay.setContentsMargins(8, 6, 8, 6)
+        lay.addWidget(self._luces)
+        reloj.cuerpo.addWidget(barra_luces)
+        reloj.cuerpo.addWidget(self._taco, 1)
+        self._panel_variables = PanelTitulo("Variables recibidas", (0, 0, 0, 0))
+        self._panel_variables.cuerpo.addWidget(self._zona_casillas(), 1)
+        centro = QtWidgets.QHBoxLayout()
+        centro.setSpacing(8)
+        centro.addWidget(reloj, 5)
+        centro.addWidget(self._panel_variables, 6)
+        return centro
 
     def _zona_casillas(self) -> QtWidgets.QScrollArea:
         scroll = QtWidgets.QScrollArea()
+        scroll.setObjectName("lista")
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.viewport().setAutoFillBackground(False)  # Se ve el fondo de la ventana a través
         contenedor = QtWidgets.QWidget()
         contenedor.setObjectName("contenedor")
         caja = QtWidgets.QVBoxLayout(contenedor)
-        caja.setContentsMargins(0, 0, 8, 0)
+        caja.setContentsMargins(10, 10, 10, 10)
+        self._espera = QtWidgets.QLabel("Esperando datos del servidor MQTT…")
+        self._espera.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._espera.setStyleSheet(f"color: {estilo.TENUE}; font-size: 13px; padding: 30px;")
+        caja.addWidget(self._espera)
         self._cuadricula = QtWidgets.QGridLayout()
         self._cuadricula.setSpacing(10)
         for c in range(C.COLUMNAS_CASILLAS):
@@ -265,6 +276,12 @@ class VentanaDashboard(Pintable, QtWidgets.QWidget):
         self._barra.cerrar()
         print("\nGrabación finalizada.")
 
+    # ----- Mensajes -----
+    def _poner_mensaje(self, texto: str, error: bool, detalle: str) -> None:
+        self._msg.setText(texto)
+        self._msg.setToolTip(detalle)
+        self._msg.setStyleSheet(f"color: {estilo.ROJO_CLARO}; font-weight: 600;" if error else "")  # Normal: blanco, de la hoja común
+
     # ----- Datos -----
     def _al_recibir(self, t: float, fila: dict) -> None:
         self._ultima_rx = time.monotonic()
@@ -280,6 +297,8 @@ class VentanaDashboard(Pintable, QtWidgets.QWidget):
         casilla = Casilla(clave)
         self._cuadricula.addWidget(casilla, fila, col)
         self._instrumentos[clave] = casilla
+        self._espera.setVisible(False)
+        self._panel_variables.barra.poner_texto(f"Variables recibidas:  {len(self._instrumentos) - 2}")
         return casilla
 
     def _al_cambiar_conexion(self, error) -> None:
@@ -303,27 +322,4 @@ class VentanaDashboard(Pintable, QtWidgets.QWidget):
             estado = "sin_datos"
         if estado != self._estado:
             self._estado = estado
-            self._lbl_estado.poner(*ESTADOS[estado])
-
-    # ----- Dibujo -----
-    def resizeEvent(self, ev):
-        super().resizeEvent(ev)
-        if self._capa is not None:
-            self._capa.setGeometry(self.rect())
-            self._capa.raise_()
-
-    def pintar(self, p, w, h):
-        fondo = QtGui.QLinearGradient(0, 0, 0, h)
-        fondo.setColorAt(0, QtGui.QColor("#0d0522"))
-        fondo.setColorAt(1, QtGui.QColor(C.FONDO))
-        p.fillRect(self.rect(), QtGui.QBrush(fondo))
-        p.setPen(QtGui.QPen(color(C.ACENTO, 16), 1))  # Rejilla tenue
-        for x in range(0, w, 44):
-            p.drawLine(x, 0, x, h)
-        for y in range(0, h, 44):
-            p.drawLine(0, y, w, y)
-        p.setPen(QtGui.QPen(color(C.CIAN, 170), 2))  # Esquinas de visor (HUD)
-        m, L = 6, 26
-        for x0, y0, sx, sy in ((m, m, 1, 1), (w - m, m, -1, 1), (m, h - m, 1, -1), (w - m, h - m, -1, -1)):
-            p.drawLine(x0, y0, x0 + sx * L, y0)
-            p.drawLine(x0, y0, x0, y0 + sy * L)
+            self._cabecera.poner_estado(estado)

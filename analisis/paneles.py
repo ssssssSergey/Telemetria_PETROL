@@ -5,13 +5,14 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt
 
 from comun.canales import canal
+from comun.estilo import CabeceraBase, barra_titulo
 from . import estilo
 from .disposicion import Disposicion, Escalas
 from .dispersion import Dispersion
 from .histograma import Histograma
 from .sesion import ABSCISAS, Abscisa, ConjuntoSesiones, TIEMPO, formato_tiempo
 from .widgets import (FilaCanalMostrado, FilaSesion, GraficaCanales, GraficaDispersion, GraficaHistograma, GraficaResumen,
-                      barra_titulo, vaciar)
+                      vaciar)
 
 
 def _rellenar_selector(combo: QtWidgets.QComboBox, canales: list[str], preferido: str | None) -> None:
@@ -45,7 +46,7 @@ def _lista_con_scroll(alto: int) -> tuple[QtWidgets.QScrollArea, QtWidgets.QVBox
     return scroll, caja
 
 
-class Cabecera(QtWidgets.QFrame):
+class Cabecera(CabeceraBase):
     """Cabecera: logo, nombre del equipo y herramientas de la pestaña Tiempo."""
 
     abrir = QtCore.pyqtSignal()
@@ -54,23 +55,8 @@ class Cabecera(QtWidgets.QFrame):
     zoom = QtCore.pyqtSignal(float)
 
     def __init__(self, logo: QtGui.QPixmap):
-        super().__init__()
-        self.setObjectName("cab")
-        lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(16, 6, 16, 6)
-        lay.setSpacing(10)
-        lbl_logo = QtWidgets.QLabel()
-        lbl_logo.setPixmap(logo)
-        lbl_logo.setStyleSheet("background: transparent;")
-        lay.addWidget(lbl_logo)
-        txt = QtWidgets.QVBoxLayout()
-        txt.setSpacing(0)
-        for texto, css in ((estilo.NOMBRE_EQUIPO, "font-size: 15px; font-weight: 800; color: white; letter-spacing: 1px;"),
-                           (estilo.SUBTITULO, "font-size: 11px; color: #D9C8F0;")):
-            lbl = QtWidgets.QLabel(texto)
-            lbl.setStyleSheet(css + " background: transparent;")
-            txt.addWidget(lbl)
-        lay.addLayout(txt)
+        super().__init__(logo, estilo.SUBTITULO)
+        lay = self._lay
         lay.addSpacing(10)
         sep = QtWidgets.QFrame()
         sep.setFixedSize(1, 30)
@@ -96,7 +82,7 @@ class Cabecera(QtWidgets.QFrame):
         g.addWidget(self._tiempo)
         g.addStretch(1)
         self._ayuda = QtWidgets.QLabel("Rueda: zoom  ·  Arrastrar: desplazar  ·  Doble clic: ver todo")
-        self._ayuda.setStyleSheet("color: #D9C8F0; background: transparent;")
+        self._ayuda.setStyleSheet(f"color: {estilo.TEXTO_CABECERA}; background: transparent;")
         g.addWidget(self._ayuda)
         lay.addWidget(self._grupo, 100)
         lay.addStretch(1)  # Con el grupo oculto, empuja todo a la izquierda

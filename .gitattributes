@@ -1,0 +1,12 @@
+# Finales de línea: los .bat necesitan CRLF (Windows) y los .sh necesitan LF (Linux/macOS),
+# da igual cómo tenga configurado Git cada equipo.
+* text=auto
+*.bat text eol=crlf
+*.sh  text eol=lf
+
+# Archivos binarios: Git no debe tocarlos
+*.png binary
+*.pdf binary
+*.xrk binary
+*.xlsx binary
+*.zip binary

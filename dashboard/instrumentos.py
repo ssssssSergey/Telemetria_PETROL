@@ -1,4 +1,4 @@
-"""Instrumentos y decoración del dashboard. Todos heredan de las bases de neon.py y redefinen pintar()."""
+"""Instrumentos y piezas visuales del dashboard. Los que se pintan a mano heredan de WidgetPintado y redefinen pintar()."""
 from __future__ import annotations
 
 import math
@@ -9,13 +9,20 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 from PyQt6.QtCore import Qt
 
 from comun.canales import canal
+from comun.estilo import CabeceraBase
 from . import config as C
-from .neon import PanelNeon, WidgetNeon, color, con_brillo, etiqueta, fuente, mezclar, texto_neon
+from . import estilo
+from .dibujo import WidgetPintado, color, fuente, mezclar
 
 
 def color_rpm(rpm: float) -> QtGui.QColor:
-    """Del cian (bajas) al morado (altas), y rosa en zona roja."""
-    return QtGui.QColor(C.ROJO) if rpm >= C.RPM_ZONA_ROJA else mezclar(C.CIAN, C.ACENTO, rpm / C.RPM_ZONA_ROJA)
+    """Del morado claro (bajas) al oscuro (altas), y rojo en zona roja."""
+    return QtGui.QColor(estilo.ROJO) if rpm >= C.RPM_ZONA_ROJA else mezclar(estilo.MEDIO, estilo.OSCURO, rpm / C.RPM_ZONA_ROJA)
+
+
+def tenue(col, f: float = 0.82) -> QtGui.QColor:
+    """El color muy aclarado (apagado), para lo que aún no se ha alcanzado."""
+    return mezclar(col, "#FFFFFF", f)
 
 
 class Instrumento:
@@ -28,97 +35,73 @@ class Instrumento:
         """Por defecto no hay animación."""
 
 
-# ---------------- Decoración ----------------
-class TituloGlitch(WidgetNeon):
-    """Título con efecto «glitch» (copias rosa y cian desplazadas) y subtítulo."""
-
-    def __init__(self, titulo: str, subtitulo: str):
-        super().__init__()
-        self._titulo, self._subtitulo = titulo, subtitulo
-        self.setFixedHeight(56)
-        self.setMinimumWidth(640)
-
-    def pintar(self, p, w, h):
-        rect = QtCore.QRectF(0, 2, w, 34)
-        fl = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        p.setFont(fuente(26, True, espaciado=5))
-        for dx, col in ((-2, color(C.ROJO, 210)), (2, color(C.CIAN, 210)), (0, color(C.TEXTO))):
-            p.setPen(col)
-            p.drawText(rect.translated(dx, 0), fl, self._titulo)
-        p.setFont(fuente(12, False, True, 3))
-        p.setPen(color(C.CLARO))
-        p.drawText(QtCore.QRectF(2, 36, w, 18), fl, self._subtitulo)
-
-
-class LineaNeon(WidgetNeon):
-    """Línea decorativa bajo la cabecera."""
-
-    SUAVIZADO = False
-
-    def __init__(self):
-        super().__init__()
-        self.setFixedHeight(6)
-
-    def pintar(self, p, w, h):
-        g = QtGui.QLinearGradient(0, 0, w, 0)
-        for pos, col in ((0, color(C.CIAN)), (0.45, color(C.ACENTO)), (0.8, color(C.ROJO, 200)), (1, color(C.ROJO, 0))):
-            g.setColorAt(pos, col)
-        p.fillRect(QtCore.QRectF(0, 2, w, 2), QtGui.QBrush(g))
-        p.fillRect(QtCore.QRectF(0, 1, 70, 4), color(C.CIAN))
-
-
+# ---------------- Cabecera y avisos ----------------
 class Indicador(QtWidgets.QLabel):
-    """Texto de estado tipo «[ ● EN VIVO ]» con resplandor del mismo color."""
+    """Etiqueta de estado de la cabecera, tipo «● EN VIVO»: texto y borde del color, y fondo del mismo color muy suave."""
 
-    def __init__(self, texto: str, col: str, brillo: bool = True):
-        super().__init__(texto)
-        self.setFont(fuente(14, True, True, 2))
-        self._efecto = con_brillo(self, col, 16, 220)
-        self.poner(texto, col, brillo)
+    def __init__(self, texto: str, col: str):
+        super().__init__()
+        self.poner(texto, col)
 
-    def poner(self, texto: str, col: str, brillo: bool = True) -> None:
+    def poner(self, texto: str, col: str) -> None:
         self.setText(texto)
-        self.setStyleSheet(f"color: {col}; background: transparent;")
-        self._efecto.setColor(color(col, 220))
-        self._efecto.setEnabled(brillo)
+        q = QtGui.QColor(col)
+        self.setStyleSheet(f"color: {col}; background: rgba({q.red()}, {q.green()}, {q.blue()}, 40); border: 1px solid {col}; "
+                           "border-radius: 11px; padding: 3px 14px; font-size: 12px; font-weight: 700;")
 
 
-class AvisoConexion(PanelNeon):
-    """Aviso rosa de falta de conexión (oculto mientras haya conexión)."""
+class Cabecera(CabeceraBase):
+    """Cabecera del dashboard: logo y nombre del equipo, y a la derecha si se está grabando y el estado de los datos."""
+
+    def __init__(self, logo: QtGui.QPixmap):
+        super().__init__(logo, estilo.SUBTITULO)
+        self._lay.addStretch(1)
+        self._rec = Indicador(*estilo.TEXTO_REC)
+        self._rec.setVisible(False)
+        self._lay.addWidget(self._rec, 0, Qt.AlignmentFlag.AlignVCenter)  # Sin estirarse a lo alto de la cabecera
+        self._estado = Indicador(*estilo.ESTADOS["sin_datos"])
+        self._lay.addWidget(self._estado, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def poner_estado(self, clave: str) -> None:
+        self._estado.poner(*estilo.ESTADOS[clave])
+
+    def poner_grabando(self, grabando: bool) -> None:
+        self._rec.setVisible(grabando)
+
+
+class AvisoConexion(QtWidgets.QFrame):
+    """Aviso rojo de falta de conexión (oculto mientras haya conexión)."""
 
     def __init__(self):
-        super().__init__(C.ROJO, 14)
+        super().__init__()
+        self.setObjectName("aviso")
         lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(20, 8, 20, 8)
+        lay.setContentsMargins(14, 8, 14, 8)
         lay.setSpacing(16)
-        lay.addWidget(etiqueta("[ ! ]", 22, C.ROJO, True, 0.0, True))
-        txt = QtWidgets.QVBoxLayout()
-        txt.setSpacing(2)
-        self._titulo = etiqueta("SIN CONEXIÓN", 16, C.ROJO, True, 3)
-        con_brillo(self._titulo, C.ROJO, 16, 220)
-        self._detalle = etiqueta("", 13, C.TEXTO, False, 0.0, True)
+        self._titulo = QtWidgets.QLabel("SIN CONEXIÓN")
+        self._titulo.setStyleSheet(f"color: {estilo.ROJO}; font-size: 14px; font-weight: 800; letter-spacing: 1px;")
+        self._detalle = QtWidgets.QLabel()
         self._detalle.setWordWrap(True)
-        txt.addWidget(self._titulo)
-        txt.addWidget(self._detalle)
-        lay.addLayout(txt, 1)
+        lay.addWidget(self._titulo)
+        lay.addWidget(self._detalle, 1)
         self.setVisible(False)
 
     def mostrar(self, error) -> None:
         """error = (título, detalle), o None para ocultar."""
         if error is not None:
-            self._titulo.setText(error[0])
+            self._titulo.setText(error[0].upper())
             self._detalle.setText(error[1])
         self.setVisible(error is not None)
 
 
 # ---------------- Instrumentos ----------------
-class LucesCambio(WidgetNeon):
+class LucesCambio(WidgetPintado):
     """Barra de luces de cambio, como la de un coche de carreras."""
 
     def __init__(self):
         super().__init__()
         self._rpm = 0.0
-        self.setFixedHeight(28)
+        self.setFixedHeight(26)
 
     def set_rpm(self, rpm: float) -> None:
         self._rpm = rpm
@@ -131,27 +114,24 @@ class LucesCambio(WidgetNeon):
         encendidas = math.ceil(max(0.0, min(1.0, frac)) * n)
         parpadeo = self._rpm >= C.RPM_ZONA_ROJA
         fase = int(time.monotonic() * 8) % 2 == 0
-        y, alto = 4, h - 8
+        y, alto = 3, h - 6
         for i in range(n):
             x = i * (ancho + sep)
             poly = QtGui.QPolygonF([QtCore.QPointF(x + incl, y), QtCore.QPointF(x + incl + ancho, y),
                                     QtCore.QPointF(x + ancho, y + alto), QtCore.QPointF(x, y + alto)])
-            if (fase if parpadeo else i < encendidas):
+            if fase if parpadeo else i < encendidas:
                 f = i / (n - 1)
-                col = (QtGui.QColor(C.ROJO) if parpadeo else
-                       mezclar(C.CIAN, C.ACENTO, f * 2) if f < 0.5 else mezclar(C.ACENTO, C.ROJO, (f - 0.5) * 2))
-                p.setPen(QtGui.QPen(color(col, 70), 7))
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawPolygon(poly)
-                p.setPen(Qt.PenStyle.NoPen)
+                col = (QtGui.QColor(estilo.ROJO) if parpadeo else
+                       mezclar(estilo.MEDIO, estilo.PRIMARIO, f / 0.6) if f < 0.6 else mezclar(estilo.PRIMARIO, estilo.ROJO, (f - 0.6) / 0.4))
+                p.setPen(QtGui.QPen(col.darker(125), 1))
                 p.setBrush(col)
             else:
-                p.setPen(QtGui.QPen(color(C.BORDE, 170), 1))
-                p.setBrush(color(C.PANEL, 220))
+                p.setPen(QtGui.QPen(QtGui.QColor(estilo.BORDE), 1))
+                p.setBrush(QtGui.QColor(estilo.RESALTE))
             p.drawPolygon(poly)
 
 
-class Cuentarrevoluciones(Instrumento, WidgetNeon):
+class Cuentarrevoluciones(Instrumento, WidgetPintado):
     """Reloj de revoluciones con aguja suavizada, marcha en el centro y valor digital."""
 
     def __init__(self):
@@ -182,8 +162,8 @@ class Cuentarrevoluciones(Instrumento, WidgetNeon):
             self.update()
 
     def pintar(self, p, w, h):
-        r = max(10.0, min(w / 2 - 14, h / 1.9 - 14))
-        cx, cy = w / 2, (h - 1.85 * r) / 2 + r
+        r = max(10.0, (min(w, h) / 2 - 6) / 1.02)  # El reloj es un disco entero: cabe en el lado más corto
+        cx, cy = w / 2, h / 2
 
         def punto(ang, rad):  # Grados, 0 = derecha, antihorario
             a = math.radians(ang)
@@ -192,20 +172,15 @@ class Cuentarrevoluciones(Instrumento, WidgetNeon):
         def angulo(rpm):  # 225° (abajo izq.) a -45° (abajo der.)
             return 225 - 270 * max(0.0, min(rpm, C.RPM_MAX)) / C.RPM_MAX
 
-        # Resplandor detrás del reloj
-        brillo = QtGui.QRadialGradient(QtCore.QPointF(cx, cy), r * 1.05)
-        brillo.setColorAt(0, color(C.ACENTO, 60))
-        brillo.setColorAt(0.75, color(C.PANEL, 110))
-        brillo.setColorAt(1, color(C.ACENTO, 0))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QtGui.QBrush(brillo))
-        p.drawEllipse(QtCore.QPointF(cx, cy), r * 1.05, r * 1.05)
-
-        # Anillo exterior y arco punteado interior
+        # Fondo del reloj: disco claro con degradado suave y un anillo exterior
+        fondo = QtGui.QRadialGradient(QtCore.QPointF(cx, cy), r * 1.02)
+        fondo.setColorAt(0, QtGui.QColor("white"))
+        fondo.setColorAt(1, QtGui.QColor(estilo.CLARO))
+        p.setPen(QtGui.QPen(QtGui.QColor(estilo.BORDE), 1.5))
+        p.setBrush(QtGui.QBrush(fondo))
+        p.drawEllipse(QtCore.QPointF(cx, cy), r * 1.02, r * 1.02)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QtGui.QPen(color(C.CIAN, 120), 1.3))
-        p.drawArc(QtCore.QRectF(cx - r, cy - r, 2 * r, 2 * r), 233 * 16, -286 * 16)
-        pen = QtGui.QPen(color(C.ACENTO, 90), 1.2)
+        pen = QtGui.QPen(QtGui.QColor(estilo.BORDE), 1.2)
         pen.setStyle(Qt.PenStyle.DotLine)
         p.setPen(pen)
         ri = r * 0.40
@@ -225,65 +200,62 @@ class Cuentarrevoluciones(Instrumento, WidgetNeon):
         v = min(self._aguja, C.RPM_MAX)
         for ini in range(0, int(C.RPM_MAX), paso):
             fin, col = ini + paso * 0.78, color_rpm(ini + paso / 2)
-            if v >= ini + paso / 2:
-                arco(ini, fin, color(col, 55), grosor * 1.9)
-                arco(ini, fin, col, grosor)
-            else:
-                arco(ini, fin, color(col, 38), grosor)
+            arco(ini, fin, col if v >= ini + paso / 2 else tenue(col), grosor)
 
         # Marcas y números (miles de RPM)
         r_ext = ra - grosor / 2 - r * 0.04
         for rpm in range(0, int(C.RPM_MAX) + 1, 500):
             mayor = rpm % 1000 == 0
             ang = angulo(rpm)
-            col = C.ROJO if rpm >= C.RPM_ZONA_ROJA else (C.TEXTO if mayor else C.TENUE)
-            pen = QtGui.QPen(color(col), 2.2 if mayor else 1.1)
+            col = estilo.ROJO if rpm >= C.RPM_ZONA_ROJA else (estilo.TEXTO if mayor else estilo.TENUE)
+            pen = QtGui.QPen(QtGui.QColor(col), 2.2 if mayor else 1.1)
             pen.setCapStyle(Qt.PenCapStyle.FlatCap)
             p.setPen(pen)
             largo = r * (0.10 if mayor else 0.05)
             p.drawLine(punto(ang, r_ext), punto(ang, r_ext - largo))
             if mayor:
                 c = punto(ang, r_ext - largo - r * 0.085)
-                p.setFont(fuente(r * 0.095, True, True))
+                p.setFont(fuente(r * 0.095, True))
                 p.drawText(QtCore.QRectF(c.x() - r * 0.1, c.y() - r * 0.07, r * 0.2, r * 0.14), Qt.AlignmentFlag.AlignCenter, str(rpm // 1000))
 
         # Marcha
-        p.setFont(fuente(r * 0.075, False, True, 2))
-        p.setPen(color(C.CLARO))
+        p.setFont(fuente(r * 0.075))
+        p.setPen(QtGui.QColor(estilo.TENUE))
         p.drawText(QtCore.QRectF(cx - r * 0.3, cy + r * 0.12, r * 0.6, r * 0.11), Qt.AlignmentFlag.AlignCenter, "MARCHA")
-        texto_neon(p, QtCore.QRectF(cx - r * 0.3, cy + r * 0.23, r * 0.6, r * 0.45), self._marcha or "-", fuente(r * 0.40, True), C.CIAN)
+        p.setFont(fuente(r * 0.40, True))
+        p.setPen(QtGui.QColor(estilo.OSCURO))
+        p.drawText(QtCore.QRectF(cx - r * 0.3, cy + r * 0.23, r * 0.6, r * 0.45), Qt.AlignmentFlag.AlignCenter, self._marcha or "-")
 
         # Valor digital
-        fnum, funi = fuente(r * 0.17, True, True), fuente(r * 0.09, True, True, 2)
+        fnum, funi = fuente(r * 0.17, True), fuente(r * 0.09, True)
         num = f"{self._objetivo:.0f}" if self._hay_rpm else "---"
         wn = QtGui.QFontMetricsF(fnum).horizontalAdvance(num)
-        wu = QtGui.QFontMetricsF(funi).horizontalAdvance("RPM")
+        wu = QtGui.QFontMetricsF(funi).horizontalAdvance("rpm")
         gap = r * 0.05
         x0 = cx - (wn + gap + wu) / 2
         fl = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom
-        texto_neon(p, QtCore.QRectF(x0, cy + r * 0.68, wn + 2, r * 0.22), num, fnum, C.CIAN, fl)
+        p.setFont(fnum)
+        p.setPen(QtGui.QColor(estilo.TEXTO))
+        p.drawText(QtCore.QRectF(x0, cy + r * 0.68, wn + 2, r * 0.22), fl, num)
         p.setFont(funi)
-        p.setPen(color(C.ROJO))
-        p.drawText(QtCore.QRectF(x0 + wn + gap, cy + r * 0.68, wu + 2, r * 0.22), fl, "RPM")
+        p.setPen(QtGui.QColor(estilo.PRIMARIO))
+        p.drawText(QtCore.QRectF(x0 + wn + gap, cy + r * 0.68, wu + 2, r * 0.22), fl, "rpm")
 
         # Aguja
         ang = angulo(self._aguja)
         aguja = QtGui.QPolygonF([punto(ang, r_ext), punto(ang + 90, r * 0.03), punto(ang + 180, r * 0.14), punto(ang - 90, r * 0.03)])
-        p.setPen(QtGui.QPen(color(C.AMARILLO, 70), 7))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPolygon(aguja)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(color(C.AMARILLO))
+        p.setBrush(QtGui.QColor(estilo.CABECERA))
         p.drawPolygon(aguja)
-        p.setPen(QtGui.QPen(color(C.CIAN), 2))
-        p.setBrush(color(C.FONDO))
+        p.setPen(QtGui.QPen(QtGui.QColor(estilo.PRIMARIO), 2))
+        p.setBrush(QtGui.QColor("white"))
         p.drawEllipse(QtCore.QPointF(cx, cy), r * 0.085, r * 0.085)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(color(C.AMARILLO))
+        p.setBrush(QtGui.QColor(estilo.CABECERA))
         p.drawEllipse(QtCore.QPointF(cx, cy), r * 0.03, r * 0.03)
 
 
-class MiniGrafica(WidgetNeon):
+class MiniGrafica(WidgetPintado):
     """Evolución de los últimos VENTANA_MINI_S segundos de una variable."""
 
     def __init__(self):
@@ -313,33 +285,35 @@ class MiniGrafica(WidgetNeon):
         area.lineTo(pts[0].x(), h)
         area.closeSubpath()
         degradado = QtGui.QLinearGradient(0, 0, 0, h)
-        degradado.setColorAt(0, color(C.CIAN, 90))
-        degradado.setColorAt(1, color(C.ACENTO, 0))
+        degradado.setColorAt(0, color(estilo.MEDIO, 90))
+        degradado.setColorAt(1, color(estilo.MEDIO, 0))
         p.fillPath(area, QtGui.QBrush(degradado))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        for col, ancho in ((color(C.CIAN, 60), 4), (color(C.CIAN), 1.6)):  # Resplandor y línea
-            p.setPen(QtGui.QPen(col, ancho))
-            p.drawPath(linea)
+        p.setPen(QtGui.QPen(QtGui.QColor(estilo.PRIMARIO), 1.6))
+        p.drawPath(linea)
 
 
-class Casilla(Instrumento, PanelNeon):
+class Casilla(Instrumento, QtWidgets.QFrame):
     """Casilla con el nombre de la variable y su valor en grande (y mini gráfica si está en MINIGRAFICA)."""
 
     def __init__(self, clave: str):
-        super().__init__(C.CIAN, 14)
+        super().__init__()
+        self.setObjectName("casilla")
         self._canal = canal(clave)
         con_mini = clave in C.MINIGRAFICA
         self.setMinimumHeight(C.ALTURA_CASILLA + (46 if con_mini else 0))
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(18, 10, 18, 10)
+        lay.setContentsMargins(14, 8, 14, 8)
         lay.setSpacing(0)
-        lay.addWidget(etiqueta("// " + self._canal.titulo.upper(), 11, C.CLARO, True, 1.5, True))
+        nombre = QtWidgets.QLabel(self._canal.titulo)
+        nombre.setStyleSheet(f"color: {estilo.OSCURO}; font-size: 12px; font-weight: 700;")
+        lay.addWidget(nombre)
         fila = QtWidgets.QHBoxLayout()
-        self._valor = etiqueta("--", 38, C.TEXTO, True)
-        con_brillo(self._valor, C.CIAN, 18, 190)
+        self._valor = QtWidgets.QLabel("--")
+        self._valor.setStyleSheet(f"color: {estilo.TEXTO}; font-size: 34px; font-weight: 700;")
         fila.addWidget(self._valor)
-        unidad = etiqueta(self._canal.unidad, 14, C.ROJO, True, 0.0, True)
-        unidad.setStyleSheet(f"color: {C.ROJO}; background: transparent; padding-bottom: 7px;")
+        unidad = QtWidgets.QLabel(self._canal.unidad)
+        unidad.setStyleSheet(f"color: {estilo.PRIMARIO}; font-size: 14px; font-weight: 700; padding-bottom: 6px;")
         fila.addWidget(unidad, alignment=Qt.AlignmentFlag.AlignBottom)
         fila.addStretch(1)
         lay.addLayout(fila)

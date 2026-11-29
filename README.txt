@@ -39,13 +39,26 @@ solo avisa al intentar abrir un .xrk. A mano:   python -m pip install libxrk
 GRABADOR / DASHBOARD  (paquete dashboard/)
   - Se conecta al broker MQTT (por defecto broker.hivemq.com:1883, topic
     UPM_MotostudentPetrol/#) y recibe mensajes JSON de la STM32.
-  - Muestra en vivo: cuentarrevoluciones con aguja y marcha, luces de cambio,
-    y una casilla por cada variable que llegue (se crean solas).
-  - Estado en la cabecera: EN VIVO / SIN DATOS / SIN CONEXIÓN, y aviso rosa
-    si se cae internet (reintenta solo).
-  - GRABAR / PARAR: escribe un CSV en la carpeta elegida (por defecto
-    Escritorio\grabaciones). Nombre vacío = fecha y hora. Nunca machaca un
-    archivo existente (añade _2, _3...).
+  - Tiene el mismo aspecto que el analizador (fondo claro, morado de Petrol,
+    cabecera con el logo, paneles con barra de título morada y botones
+    iguales): los colores, la hoja de estilos, el logo y la cabecera salen de
+    comun/estilo.py, así que un cambio ahí vale para los dos programas.
+  - Muestra en vivo: panel "Revoluciones y marcha" (cuentarrevoluciones con
+    aguja, marcha, luces de cambio) y panel "Variables recibidas" con una
+    casilla por cada variable que llegue (se crean solas, con su mini gráfica
+    si así se configura).
+  - Estado en la cabecera, en forma de etiquetas: EN VIVO / SIN DATOS / SIN
+    CONEXIÓN, más GRABANDO mientras se graba. Si se cae internet, aparece una
+    barra roja de aviso debajo de la cabecera (reintenta solo).
+  - Barra de estado (abajo, morada como la del analizador): dice a qué broker
+    y topic está escuchando y, después, el último aviso: grabación iniciada,
+    guardada o detenida, carpeta cambiada, conexión recuperada, y los errores
+    (carpeta no válida, fallo al guardar) en rojo claro. Al pasar el ratón
+    por encima sale la ruta completa del archivo.
+  - Panel "Grabación": GRABAR / PARAR (el botón se pone rojo mientras graba)
+    escribe un CSV en la carpeta elegida (por defecto Escritorio\grabaciones).
+    Nombre vacío = fecha y hora. Nunca machaca un archivo existente (añade
+    _2, _3...).
   - "Guardar datos…": vuelca a un CSV todo lo recibido desde que se abrió
     el programa (hasta 200 000 filas en memoria).
   - F11: pantalla completa.  Ctrl+C en la consola: cierra limpiamente.
@@ -181,15 +194,18 @@ ANALIZADOR  (paquete analisis/)
   Analisis_Telemetria.bat/.sh  Ejecutables (llaman a lanzador.py)
   Grabador_Dashboard.bat/.sh
   lanzador.py                  Comprueba e instala dependencias y arranca
-  extraer_logo.py              Saca el logo del antiguo analisis_telemetria_2.py
 
   comun/                       Compartido por los dos programas
     canales.py                 Catálogo ÚNICO de canales: nombre, unidad, decimales
+    estilo.py                  Aspecto ÚNICO: paleta de colores, hoja de estilos de Qt,
+                               logo, icono de ventana, barra de título y cabecera
+                               base (CabeceraBase)
     rutas.py                   Carpeta de grabaciones (Escritorio\grabaciones)
 
   analisis/
     __main__.py                Arranque
-    estilo.py                  Textos, tamaños, colores y hoja de estilos
+    estilo.py                  Lo propio del analizador: textos, tamaños de
+                               gráficas y paneles, colores de las sesiones
     sesion.py                  Modelo sin interfaz: Sesion (base) con SesionCSV y
                                SesionXRK, ConjuntoSesiones y los ejes X (Abscisa:
                                AbscisaTiempo, AbscisaDistancia)
@@ -212,8 +228,8 @@ ANALIZADOR  (paquete analisis/)
                                y resumen de cada sesión)
     dispersion.py              Modelo sin interfaz: Dispersion (puntos de dos
                                canales) y Ajuste (regresión polinómica)
-    widgets.py                 Filas de lista, gráficas, ejes, logo
-    paneles.py                 Cabecera, panel lateral, barra de herramientas de
+    widgets.py                 Filas de lista, gráficas, ejes
+    paneles.py                 Cabecera (sobre CabeceraBase), panel lateral, barra de herramientas de
                                gráficas, zona de gráficas, estadísticas,
                                pestañas de histograma, dispersión e informe
     dialogos.py                Escala vertical de un canal; lista y formulario de
@@ -221,16 +237,21 @@ ANALIZADOR  (paquete analisis/)
     dialogos_perfil.py         Formulario del perfil de rodada, elegir fila al
                                importar de Excel y opciones del informe PDF
     ventana.py                 Ventana principal (coordina todo)
-    logo.png                   Logo de la cabecera (ver punto 5)
+    logo.png                   Logo del equipo, también para el dashboard (ver punto 5)
 
   dashboard/
     __main__.py                Arranque
-    config.py                  MQTT, RPM, luces, refresco, colores  <- lo que se suele tocar
+    config.py                  MQTT, RPM, luces, refresco, mini gráficas  <- lo que se suele tocar
+    estilo.py                  Lo propio del dashboard: subtítulo, textos de los
+                               estados y las pocas reglas de estilo que añade a
+                               la hoja común (casillas, aviso, botón GRABAR)
     fuente_mqtt.py             Conexión MQTT (paho) con señales de Qt
     grabador.py                Escritura de CSV, sin interfaz
-    neon.py                    Utilidades de dibujo y clases base neón
-    instrumentos.py            Cuentarrevoluciones, luces, casillas, título...
-    ventana.py                 Ventana principal y barra de grabación
+    dibujo.py                  Utilidades de dibujo (Pintable, WidgetPintado) y
+                               PanelTitulo (panel con barra de título morada)
+    instrumentos.py            Cabecera con indicadores, aviso de conexión, luces
+                               de cambio, cuentarrevoluciones, casillas
+    ventana.py                 Ventana principal y panel de grabación
 
 ---------------------------------------------------------------------
 4. CONFIGURACIÓN RÁPIDA
@@ -240,8 +261,13 @@ ANALIZADOR  (paquete analisis/)
   - Añadir o cambiar la unidad/decimales/nombre de una variable (cambia en
     los DOS programas a la vez):  comun/canales.py
   - Otra carpeta de grabaciones fija:  comun/rutas.py
-  - Colores y tamaños del analizador (también canales máximos por gráfica,
-    ancho de los ejes y altura del panel de estadísticas):  analisis/estilo.py
+  - Colores, tipografía, estilo de botones y pestañas, logo y cabecera de LOS
+    DOS programas (se ven igual):  comun/estilo.py
+  - Tamaños del analizador (canales máximos por gráfica, ancho de los ejes,
+    altura del panel de estadísticas) y colores de las sesiones:
+    analisis/estilo.py
+  - Textos de los estados del dashboard y reglas de estilo que solo usa él:
+    dashboard/estilo.py
   - Qué canal se usa para calcular la distancia:  CANAL_VELOCIDAD en
     comun/canales.py (debe estar en km/h)
   - Dónde se guardan los canales matemáticos:  comun/rutas.py
@@ -253,18 +279,22 @@ ANALIZADOR  (paquete analisis/)
 ---------------------------------------------------------------------
 5. LOGO
 ---------------------------------------------------------------------
-El logo ya no va incrustado como texto base64 dentro del código: es el
-archivo analisis/logo.png. Para recuperarlo del programa antiguo, deja
-analisis_telemetria_2.py junto a lanzador.py y ejecuta una vez:
-    python extraer_logo.py
-(o:  python extraer_logo.py ruta\a\analisis_telemetria_2.py)
-Para usar otro logo, copia tu PNG como analisis/logo.png. Mientras no
-exista, se dibuja el logo provisional "UPM PETROL".
+El logo no va incrustado en el código: es un archivo PNG, y lo usan los dos
+programas (cabecera e icono de la ventana). Se busca, por este orden, en
+    comun/logo.png        <- el sitio normal
+    analisis/logo.png     <- donde lo pedía la versión anterior (sigue valiendo)
+Para usar tu logo, copia el PNG como comun/logo.png (mejor con letras blancas
+y fondo transparente, porque va sobre la cabecera morada oscura). Mientras no
+exista ninguno de los dos, se dibuja el logo provisional "UPM PETROL" en los
+dos programas.
 
 ---------------------------------------------------------------------
 6. QUÉ HA CAMBIADO RESPECTO A LOS PROGRAMAS ANTERIORES
 ---------------------------------------------------------------------
-Las dos interfaces se ven y se usan igual. Por dentro:
+El dashboard cambia de aspecto: antes era oscuro, con efecto neón y rayas de
+monitor antiguo (CRT); ahora usa el mismo estilo claro y morado que el
+analizador. Se usa igual (mismos controles, mismos datos y mismo CSV). Por
+dentro, el aspecto de los dos programas sale de una sola tabla (comun/estilo.py).
 
 Los cuatro pilares de la programación orientada a objetos
   - Abstracción: FuenteMQTT esconde paho-mqtt detrás de dos señales
@@ -274,8 +304,9 @@ Los cuatro pilares de la programación orientada a objetos
   - Encapsulación: se acabaron las ~20 variables globales del dashboard;
     cada clase guarda su estado en atributos privados (_atributo) y lo
     expone con propiedades y métodos (grabando, rango, cursor_fijo...).
-  - Herencia: Pintable -> WidgetNeon, PanelNeon, BotonNeon, CapaCRT y la
-    ventana; PanelNeon -> Casilla, AvisoConexion, BarraGrabacion;
+  - Herencia: Pintable -> WidgetPintado -> LucesCambio, Cuentarrevoluciones,
+    MiniGrafica; PanelTitulo -> BarraGrabacion;
+    CabeceraBase -> Cabecera (analizador) y Cabecera (dashboard);
     FilaLista -> FilaSesion, FilaCanalMostrado;
     GraficaBase -> GraficaCanales, GraficaResumen, GraficaHistograma,
     GraficaDispersion;
@@ -283,7 +314,7 @@ Los cuatro pilares de la programación orientada a objetos
     Sesion -> SesionCSV, SesionXRK;
     Operacion -> Suma, Resta, Producto, Cociente, Derivada, Integral,
     Recortar, MediaMovil, Lineal, Absoluto.
-  - Polimorfismo: cada widget neón redefine pintar(); los instrumentos
+  - Polimorfismo: cada widget pintado redefine pintar(); los instrumentos
     (Cuentarrevoluciones, Casilla) comparten recibir()/animar() y la ventana
     les pasa los datos sin saber de qué tipo son; las gráficas redefinen
     _preparar_curva(); las abscisas redefinen valores() y formatear(), y el
@@ -296,7 +327,8 @@ Los cuatro pilares de la programación orientada a objetos
 Simplificación
   - Librerías eliminadas: queue (sustituida por señales de Qt), os (pathlib),
     base64 (el logo es un archivo). Ninguna dependencia nueva.
-  - Una sola tabla de canales para los dos programas (antes había dos).
+  - Una sola tabla de canales para los dos programas (antes había dos) y una
+    sola tabla de aspecto (colores, hoja de estilos, logo y cabecera).
   - El analizador separa modelo (sesion.py, sin interfaz y probado) de vista.
 
 Errores corregidos
