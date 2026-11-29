@@ -60,7 +60,7 @@ class Informe:
         return (f'<table width="100%" cellspacing="0" cellpadding="6" bgcolor="{estilo.OSCURO}"><tr>'
                 f'<td width="60">{logo}</td>'
                 f'<td><span style="font-size: 15pt; font-weight: bold; color: white;">{escape(self.titulo)}</span><br>'
-                f'<span style="color: #D9C8F0;">{escape(estilo.NOMBRE_EQUIPO)}  ·  {escape(estilo.SUBTITULO)}  ·  '
+                f'<span style="color: {estilo.TEXTO_CABECERA};">{escape(estilo.NOMBRE_EQUIPO)}  ·  {escape(estilo.SUBTITULO)}  ·  '
                 f'{datetime.now().strftime("%d/%m/%Y")}</span></td></tr></table><p></p>')
 
     def _sesion(self, s: DatosSesion) -> str:

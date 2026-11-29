@@ -1,8 +1,6 @@
 """Piezas reutilizables de la interfaz del analizador: filas de listas, gráficas y eje de tiempo."""
 from __future__ import annotations
 
-from pathlib import Path
-
 from PyQt6 import QtCore, QtGui, QtWidgets  # PyQt6 ANTES que pyqtgraph
 from PyQt6.QtCore import Qt
 import numpy as np
@@ -12,73 +10,14 @@ from comun.canales import canal
 from . import estilo
 from .sesion import Abscisa, Sesion, TIEMPO, formato_tiempo
 
-LOGO = Path(__file__).with_name("logo.png")  # Cambia este archivo para usar otro logo
-
 
 # ---------------- Utilidades ----------------
-def barra_titulo(texto: str, boton: QtWidgets.QWidget | None = None) -> QtWidgets.QFrame:
-    """Barra morada oscura con título blanco (como las de RaceStudio) y botón opcional a la derecha."""
-    w = QtWidgets.QFrame()
-    w.setStyleSheet(f"background: {estilo.OSCURO};")
-    lay = QtWidgets.QHBoxLayout(w)
-    lay.setContentsMargins(8, 3, 4, 3)
-    lbl = QtWidgets.QLabel(texto)
-    lbl.setStyleSheet("color: white; font-weight: 600; background: transparent;")
-    lay.addWidget(lbl, 1)
-    if boton is not None:
-        lay.addWidget(boton)
-    return w
-
-
 def muestra_color(color: str, lado: int, radio: int) -> QtWidgets.QLabel:
     """Cuadradito del color de una sesión."""
     sw = QtWidgets.QLabel()
     sw.setFixedSize(lado, lado)
     sw.setStyleSheet(f"background: {color}; border-radius: {radio}px; border: none;")
     return sw
-
-
-def cargar_logo(alto: int) -> QtGui.QPixmap:
-    """Logo del equipo (analisis/logo.png); si no existe, uno provisional dibujado."""
-    pm = QtGui.QPixmap(str(LOGO))
-    if not pm.isNull():
-        return pm.scaledToHeight(alto, Qt.TransformationMode.SmoothTransformation)
-    pm = QtGui.QPixmap(alto, alto)
-    pm.fill(Qt.GlobalColor.transparent)
-    p = QtGui.QPainter(pm)
-    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-    g = QtGui.QLinearGradient(0, 0, alto, alto)
-    g.setColorAt(0, QtGui.QColor(estilo.MEDIO))
-    g.setColorAt(1, QtGui.QColor(estilo.OSCURO))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QtGui.QBrush(g))
-    p.drawRoundedRect(QtCore.QRectF(0, 0, alto, alto), alto * 0.18, alto * 0.18)
-    p.setPen(QtGui.QColor("white"))
-    f = QtGui.QFont("Arial")
-    f.setBold(True)
-    for texto, y, h, tam in (("UPM", 0.14, 0.42, 0.34), ("PETROL", 0.54, 0.3, 0.19)):
-        f.setPixelSize(int(alto * tam))
-        p.setFont(f)
-        p.drawText(QtCore.QRectF(0, alto * y, alto, alto * h), Qt.AlignmentFlag.AlignCenter, texto)
-    p.end()
-    return pm
-
-
-def icono_ventana(logo: QtGui.QPixmap) -> QtGui.QIcon:
-    """Icono cuadrado para la ventana y la barra de tareas: el logo (blanco) sobre fondo morado."""
-    n = 128
-    pm = QtGui.QPixmap(n, n)
-    pm.fill(Qt.GlobalColor.transparent)
-    p = QtGui.QPainter(pm)
-    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-    p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QtGui.QColor(estilo.CABECERA))
-    p.drawRoundedRect(QtCore.QRectF(0, 0, n, n), 22, 22)
-    img = logo.scaledToWidth(n - 16, Qt.TransformationMode.SmoothTransformation)
-    p.drawPixmap(8, (n - img.height()) // 2, img)
-    p.end()
-    return QtGui.QIcon(pm)
 
 
 def vaciar(layout: QtWidgets.QLayout) -> None:
