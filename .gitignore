@@ -1,0 +1,7 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Perfiles de rodada: el analizador los guarda junto a cada archivo de datos (rodada.xrk -> rodada.perfil.json).
+# Quita esta línea si prefieres versionarlos.
+*.perfil.json
