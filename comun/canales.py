@@ -59,6 +59,12 @@ _CATALOGO = {c.clave: c for c in (
 
 CANAL_VELOCIDAD = "SPEED"  # Canal en km/h del que el analizador calcula la distancia recorrida (integrándolo en el tiempo)
 
+# Parejas de canales (latitud, longitud) en grados con las que el analizador dibuja el recorrido en el mapa. La primera que exista en una
+# sesión es la que se usa; las mayúsculas no importan. Cuando tu sistema grabe el GPS en el CSV, ponle a las columnas uno de estos nombres
+# (o añade aquí el tuyo) y la sesión tendrá mapa, vueltas y sectores igual que un .xrk.
+CANALES_POSICION = (("GPS Latitude", "GPS Longitude"), ("LAT", "LON"), ("LATITUDE", "LONGITUDE"), ("LATITUD", "LONGITUD"),
+                    ("GPS_LAT", "GPS_LON"), ("GPS_LATITUDE", "GPS_LONGITUDE"))
+
 
 _DERIVADOS: dict[str, Canal] = {}  # Canales que calcula el analizador (matemáticos): existen mientras estén definidos
 _EXTERNOS: dict[str, Canal] = {}   # Canales que traen los archivos de otros sistemas (RaceStudio3...) con su propia unidad; el catálogo manda sobre ellos

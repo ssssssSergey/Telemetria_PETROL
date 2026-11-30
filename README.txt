@@ -118,7 +118,9 @@ ANALIZADOR  (paquete analisis/)
     las sesiones visibles con lo que elijas: perfil de rodada de cada sesión,
     estadísticas (mínimo/media/máximo) de los canales mostrados en el mismo
     tramo que el panel de estadísticas, la medida entre A y B y las gráficas
-    tal como están en pantalla. No necesita instalar nada.
+    tal como están en pantalla. No necesita instalar nada. Con vueltas
+    marcadas en la pestaña "Circuito", cada vuelta entra como una "sesión"
+    (V3, V5...) y el perfil de rodada se escribe una sola vez por archivo.
   - Canales matemáticos: botón "ƒx Matemáticos" (encima de la lista de todos
     los canales). Crean canales calculados a partir de otros, que se comportan
     como cualquier canal (se muestran en las gráficas, se miden, salen en las
@@ -136,6 +138,69 @@ ANALIZADOR  (paquete analisis/)
     entrada, ese matemático no sale en ella) y se guardan en un JSON
     (Telemetria_PETROL/canales_matematicos.json en tu carpeta de usuario) para
     que estén la próxima vez. No pueden llamarse como un canal de los datos.
+  - Pestaña "Circuito" (como el mapa y la lista de vueltas de RaceStudio3):
+    la posición GPS, las vueltas y los sectores. Funciona con las sesiones
+    que tengan posición GPS: los .xrk la traen (canales "GPS Latitude" y
+    "GPS Longitude") y los CSV la tendrán cuando tu sistema grabe el GPS (ver
+    "CSV con GPS" más abajo). Un divisor entre la tabla y el mapa permite
+    cambiar el reparto de anchura.
+    * Mapa: la traza de cada sesión en metros sobre un plano local (norte
+      arriba), con zoom con la rueda, arrastrar para desplazar y doble clic
+      (o "Ver todo") para ver el circuito entero. "Colorear por" pinta la
+      traza con la escala azul -> rojo de cualquier canal (por defecto
+      SPEED, como RaceStudio) con una leyenda de mínimo y máximo, o con el
+      color de la sesión / vuelta. Si hay sesiones grabadas en sitios muy
+      distintos (a más de 20 km de la primera), solo se dibuja la primera y
+      se avisa abajo cuáles se han dejado fuera.
+    * Cursor: un clic sobre la traza mueve el cursor a ese punto (también
+      si estaba fijado con la barra espaciadora; se actualizan el
+      tiempo/distancia de la cabecera y los valores del panel). Un punto de
+      color marca en el mapa dónde está el cursor de cada sesión o vuelta,
+      y debajo se leen los canales que haya en las gráficas (hasta 8).
+    * Tabla de vueltas: por cada sesión, número, tiempo, diferencia con la
+      mejor ("Δ mejor"), tiempo de cada sector (S1, S2...), velocidad máxima
+      y media y distancia. La mejor vuelta va con estrella y resaltada; las
+      que no cuentan para la mejor, la media ni la vuelta ideal salen en gris
+      con el motivo al pasar el ratón (vuelta de salida o de entrada, mucho
+      más corta o más larga que las demás: parada, corte, bandera roja...).
+      Debajo: la mejor, la media (± desviación), cuántas son válidas y, con
+      sectores, la vuelta ideal (suma de los mejores sectores; en verde el
+      mejor tiempo de cada sector).
+    * Comparar vueltas: marca la casilla de las vueltas (o pulsa su punto en
+      la gráfica "Tiempo por vuelta"); doble clic en una fila = solo esa
+      vuelta; botones "Mejor", "Todas las válidas" y "Ninguna". Con vueltas
+      marcadas, TODAS las pestañas (gráficas, medidas, estadísticas,
+      histograma, dispersión, informe PDF) pasan a trabajar con esas vueltas
+      en vez de con las sesiones enteras: cada vuelta con su color y con el
+      tiempo y la distancia contados desde su inicio, para superponerlas
+      (como el "Local time" de RaceStudio). En el mapa, la sesión entera
+      queda de fondo, en gris claro. Al cambiar entre sesiones enteras y
+      vueltas, el cursor, las marcas de medida y el zoom vuelven al
+      principio (el eje X empieza en otro sitio).
+    * Meta y sectores: "Meta" + clic sobre la traza coloca la línea de meta
+      (perpendicular al sentido de marcha) y las vueltas se recalculan al
+      cruzarla; "+ Sector" + clics añade líneas de sector (se pueden poner
+      varias; vuelve a pulsar "+ Sector" para terminar); "Quitar sectores".
+      Los sectores se numeran en el orden en que se cruzan en la vuelta. Las
+      líneas se aplican a todas las sesiones visibles cuyo recorrido pasa por
+      ahí. En un .xrk la meta se deduce sola de donde el registrador corta
+      las vueltas, y "Vueltas del archivo" vuelve a las vueltas del
+      registrador si las has recalculado con otra meta.
+    * Base de circuitos: "Guardar circuito" guarda la meta y los sectores con
+      un nombre en circuitos.json (ver punto 4). Al abrir cualquier sesión
+      con GPS (.xrk o CSV) cuyo recorrido cruce la meta de un circuito
+      guardado, se reconoce solo: usa su meta y sus sectores y, si el archivo
+      no traía vueltas, las calcula.
+    * Cómo se detectan los cruces de meta: se busca cuándo el recorrido
+      corta el segmento de la línea (con interpolación entre muestras, así
+      el tiempo sale con precisión de milisegundos: en vuestro .xrk coincide
+      con el del registrador a menos de 20 ms), solo si la moto va a más de
+      2 m/s (el ruido del GPS parada sobre la línea no cuenta) y con al menos
+      10 s entre cruces. Los parámetros están al principio de
+      analisis/circuito.py.
+    * En la pestaña "Tiempo / Distancia", con sesiones enteras, líneas de
+      puntos verticales marcan dónde empieza cada vuelta de la primera
+      sesión que las tenga (V1, V2...), en tiempo y en distancia.
   - Pestaña "Histograma": cómo se reparten los valores de un canal. Eje
     vertical: % del tiempo (por defecto), segundos o número de muestras; cada
     sesión visible con su color y una raya discontinua en su media. Se elige
@@ -157,6 +222,16 @@ ANALIZADOR  (paquete analisis/)
   - Eje de tiempo de un CSV: usa la columna t (ms de la STM32); si no es
     válida usa t_rx; si tampoco, el número de muestra (y lo avisa en la barra
     inferior).
+  - CSV con GPS (para cuando tu sistema grabe la posición): si el CSV trae
+    dos columnas de posición en grados decimales, con alguno de estos pares de
+    nombres (mayúsculas y minúsculas da igual): GPS Latitude / GPS Longitude,
+    LAT / LON, LATITUDE / LONGITUDE, LATITUD / LONGITUD, GPS_LAT / GPS_LON o
+    GPS_LATITUDE / GPS_LONGITUDE, la sesión tiene mapa, vueltas y sectores
+    igual que un .xrk. Un CSV no trae vueltas: coloca la meta en el mapa (o
+    usa un circuito guardado) y las vueltas salen de cruzarla. Las posiciones
+    (0, 0) o vacías se toman como "sin fix". Para otros nombres, añade el par
+    a CANALES_POSICION en comun/canales.py. Hace falta un eje de tiempo real
+    (la columna t en ms, o t_rx): con el número de muestra no hay mapa.
   - Archivos .xrk de RaceStudio3 / AiM: se abren como una sesión más y todo lo
     anterior funciona igual (gráficas, distancia, medidas, histograma,
     dispersión, matemáticos, perfil, informe PDF). Cómo se interpretan:
@@ -183,8 +258,13 @@ ANALIZADOR  (paquete analisis/)
         hora, campeonato, registrador). No se guarda nada hasta pulsar
         "Guardar" en el perfil; si hay uno guardado, manda ese.
       * Vueltas: se leen (número, inicio, fin y tipo, en la lista Sesion.vueltas)
-        y quedan listas para la vuelta de referencia; de momento solo se
-        cuentan en el texto emergente de la sesión.
+        y alimentan la pestaña "Circuito" (tabla de vueltas, comparación,
+        mejor vuelta). Una peculiaridad de vuestro registro: las vueltas 0 y 1
+        (de ~13,4 s) no empiezan en la línea de meta, por eso salen como "no
+        válidas" (mucho más cortas que las demás). Se pueden recalcular con
+        una meta puesta a mano.
+      * Posición: los canales GPS Latitude / GPS Longitude dan el recorrido
+        del mapa (las muestras sin fix, o en 0,0, no se dibujan).
       * El perfil se guarda junto al .xrk: rodada.xrk -> rodada.perfil.json.
   - Dependencias: PyQt6, pyqtgraph, numpy; opcional libxrk (para los .xrk).
 
@@ -196,11 +276,13 @@ ANALIZADOR  (paquete analisis/)
   lanzador.py                  Comprueba e instala dependencias y arranca
 
   comun/                       Compartido por los dos programas
-    canales.py                 Catálogo ÚNICO de canales: nombre, unidad, decimales
+    canales.py                 Catálogo ÚNICO de canales: nombre, unidad, decimales, y
+                               los nombres de las columnas de posición GPS
     estilo.py                  Aspecto ÚNICO: paleta de colores, hoja de estilos de Qt,
                                logo, icono de ventana, barra de título y cabecera
                                base (CabeceraBase)
-    rutas.py                   Carpeta de grabaciones (Escritorio\grabaciones)
+    rutas.py                   Carpeta de grabaciones (Escritorio\grabaciones) y
+                               archivos de canales matemáticos y circuitos
 
   analisis/
     __main__.py                Arranque
@@ -209,6 +291,13 @@ ANALIZADOR  (paquete analisis/)
     sesion.py                  Modelo sin interfaz: Sesion (base) con SesionCSV y
                                SesionXRK, ConjuntoSesiones y los ejes X (Abscisa:
                                AbscisaTiempo, AbscisaDistancia)
+    circuito.py                Modelo sin interfaz: Trayectoria (recorrido GPS en
+                               metros), LineaCruce (meta o sector: detecta cuándo
+                               se cruza), Circuito (meta + sectores, detección de
+                               vueltas) y BaseCircuitos (circuitos.json)
+    vueltas.py                 Modelo sin interfaz: AnalisisVueltas (tiempos, vueltas
+                               válidas, mejor, sectores, vuelta ideal) y
+                               SeleccionVueltas (qué vueltas se comparan)
     lector_xrk.py              Modelo sin interfaz: lectura de .xrk (libxrk) y paso
                                de todos los canales a un eje de tiempo común
     disposicion.py             Modelo sin interfaz: Disposicion (qué canal va en
@@ -229,6 +318,9 @@ ANALIZADOR  (paquete analisis/)
     dispersion.py              Modelo sin interfaz: Dispersion (puntos de dos
                                canales) y Ajuste (regresión polinómica)
     widgets.py                 Filas de lista, gráficas, ejes
+    mapa.py                    GraficaMapa (traza GPS coloreada, meta, sectores,
+                               cursor) y GraficaTiemposVuelta
+    pestana_circuito.py        Pestaña "Circuito": tabla de vueltas + mapa
     paneles.py                 Cabecera (sobre CabeceraBase), panel lateral, barra de herramientas de
                                gráficas, zona de gráficas, estadísticas,
                                pestañas de histograma, dispersión e informe
@@ -270,7 +362,17 @@ ANALIZADOR  (paquete analisis/)
     dashboard/estilo.py
   - Qué canal se usa para calcular la distancia:  CANAL_VELOCIDAD en
     comun/canales.py (debe estar en km/h)
-  - Dónde se guardan los canales matemáticos:  comun/rutas.py
+  - Dónde se guardan los canales matemáticos y los circuitos:  comun/rutas.py
+    (circuitos.json está en Telemetria_PETROL de tu carpeta de usuario, junto a
+    canales_matematicos.json; es un JSON legible que se puede compartir)
+  - Nombres de las columnas de GPS de un CSV:  CANALES_POSICION en
+    comun/canales.py
+  - Detección de vueltas (ancho de la línea, velocidad mínima para contar un
+    cruce, separación mínima entre cruces, qué vuelta se considera "mucho más
+    corta o larga"): constantes al principio de analisis/circuito.py y de
+    analisis/vueltas.py
+  - Colores de las vueltas comparadas, de la meta y de los sectores:
+    analisis/estilo.py
   - Añadir o cambiar un campo del perfil de rodada (formulario, importación de
     Excel e informe PDF salen de ahí):  CAMPOS en analisis/perfil.py
   - Añadir una operación matemática nueva: una subclase de Operacion en
@@ -309,7 +411,7 @@ Los cuatro pilares de la programación orientada a objetos
     CabeceraBase -> Cabecera (analizador) y Cabecera (dashboard);
     FilaLista -> FilaSesion, FilaCanalMostrado;
     GraficaBase -> GraficaCanales, GraficaResumen, GraficaHistograma,
-    GraficaDispersion;
+    GraficaDispersion, GraficaMapa, GraficaTiemposVuelta;
     Abscisa -> AbscisaTiempo, AbscisaDistancia;
     Sesion -> SesionCSV, SesionXRK;
     Operacion -> Suma, Resta, Producto, Cociente, Derivada, Integral,
@@ -323,6 +425,16 @@ Los cuatro pilares de la programación orientada a objetos
     vienen los datos; cada Operacion
     matemática redefine formula(), unidad() y calcular(), y el formulario de
     canales matemáticos se construye solo con los parámetros que declara.
+
+Circuitos y GPS (nuevo)
+  - El analizador copia de RaceStudio3 el mapa GPS, la tabla de vueltas, la
+    comparación de vueltas, los sectores y la vuelta ideal (pestaña
+    "Circuito"). Funciona con .xrk y, cuando haya columnas de GPS, también con
+    los CSV de tu sistema: el modelo (circuito.py, vueltas.py) no sabe de qué
+    archivo viene la posición.
+  - Pendiente: la vuelta de referencia superpuesta de fondo (la comparación
+    de vueltas de la pestaña "Circuito" es la base) y teselas de mapa
+    (satélite): el mapa dibuja solo la traza.
 
 Simplificación
   - Librerías eliminadas: queue (sustituida por señales de Qt), os (pathlib),

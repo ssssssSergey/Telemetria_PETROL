@@ -5,16 +5,18 @@ from pathlib import Path
 
 from PyQt6 import QtCore, QtGui, QtWidgets
 
-from comun.rutas import archivo_canales_matematicos, carpeta_grabaciones
+from comun.rutas import archivo_canales_matematicos, archivo_circuitos, carpeta_grabaciones
 from . import estilo
 from comun.canales import canal
 from comun.estilo import cargar_logo, icono_ventana
+from .circuito import BaseCircuitos, Circuito, LineaCruce
 from .dialogos import DialogoEscala, DialogoMatematicos
 from .dialogos_perfil import DialogoInforme, DialogoPerfil
 from .informe import DatosSesion, Informe
 from .disposicion import Disposicion, Escalas
 from .matematicos import Matematicos
 from .medicion import Medicion
+from .pestana_circuito import PestanaCircuito
 from .paneles import (BarraGraficas, Cabecera, PanelEstadisticas, PanelLateral, PestanaDispersion, PestanaHistograma,
                       PestanaInforme, ZonaGraficas)
 from .sesion import (ABSCISAS, Abscisa, ConjuntoSesiones, DISTANCIA, TIEMPO, filtro_archivos, formato_distancia, formato_duracion,
@@ -25,7 +27,8 @@ class Analizador(QtWidgets.QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self._conjunto = ConjuntoSesiones(estilo.COLORES_SESION)
+        self._circuitos = BaseCircuitos.cargar(archivo_circuitos())  # Circuitos guardados (meta y sectores): se reconocen al abrir una sesión con GPS
+        self._conjunto = ConjuntoSesiones(estilo.COLORES_SESION, estilo.COLORES_VUELTA, self._circuitos)
         self._disposicion = Disposicion(estilo.MAX_CANALES_POR_GRAFICA)  # Qué canal va en qué gráfica
         self._escalas = Escalas()          # Escala vertical de cada canal
         self._medicion = Medicion()        # Marcas A y B
@@ -54,6 +57,7 @@ class Analizador(QtWidgets.QMainWindow):
         self._informe = PestanaInforme()
         self._histograma = PestanaHistograma()
         self._dispersion = PestanaDispersion()
+        self._circuito = PestanaCircuito()
         derecha = QtWidgets.QVBoxLayout()
         derecha.setContentsMargins(0, 0, 0, 0)
         derecha.setSpacing(6)
@@ -69,6 +73,7 @@ class Analizador(QtWidgets.QMainWindow):
         self._pestana_tiempo = tiempo
         self._pestanas = QtWidgets.QTabWidget()
         self._pestanas.addTab(tiempo, "Tiempo / Distancia")
+        self._pestanas.addTab(self._circuito, "Circuito")
         self._pestanas.addTab(self._histograma, "Histograma")
         self._pestanas.addTab(self._dispersion, "Dispersión (XY)")
         self._pestanas.addTab(self._informe, "Informe de canales")
@@ -111,6 +116,16 @@ class Analizador(QtWidgets.QMainWindow):
         self._informe.opcionesCambiadas.connect(self._actualizar_informe)
         self._histograma.opcionesCambiadas.connect(self._actualizar_histograma)
         self._dispersion.opcionesCambiadas.connect(self._actualizar_dispersion)
+        ci = self._circuito
+        ci.vueltaAlternada.connect(self.alternar_vuelta)
+        ci.vueltaSola.connect(self.vuelta_sola)
+        ci.seleccionPedida.connect(self.elegir_vueltas)
+        ci.muestraElegida.connect(self.cursor_desde_mapa)
+        ci.lineaColocada.connect(self.colocar_linea)
+        ci.sectoresQuitados.connect(self.quitar_sectores)
+        ci.circuitoGuardado.connect(self.guardar_circuito)
+        ci.vueltasRestauradas.connect(self.restaurar_vueltas)
+        ci.aviso.connect(lambda texto: self.statusBar().showMessage(texto, 8000))
         self._pestanas.currentChanged.connect(self._cambio_pestana)
         QtGui.QShortcut(QtGui.QKeySequence("Space"), self).activated.connect(c.alternar_fijar)
 
@@ -159,7 +174,10 @@ class Analizador(QtWidgets.QMainWindow):
         self._refrescar(conservar_zoom=False)
 
     def quitar_sesion(self, ses) -> None:
+        elegidas = len(self._conjunto.seleccion)
         self._conjunto.quitar(ses)
+        if len(self._conjunto.seleccion) != elegidas:  # Se iban a comparar vueltas de esa sesión: el eje X cambia
+            self._reiniciar_eje()
         self._disposicion.conservar(self._conjunto.canales)
         if not len(self._disposicion):
             self._mostrar_canal_inicial()
@@ -234,14 +252,18 @@ class Analizador(QtWidgets.QMainWindow):
     def construir_informe(self, op: dict) -> Informe:
         """El informe con lo que se haya pedido en «op» (ver DialogoInforme.opciones), a partir de lo que hay en pantalla."""
         tramo, texto_tramo = self._tramo_estadisticas()
-        datos = []
+        datos, ya_con_perfil = [], set()
         for s in self._conjunto.visibles:
             estadisticas = []
             for c in self._disposicion.canales if op["estadisticas"] else []:
                 e = s.estadisticas(c, tramo, self._abscisa)
                 if e:
                     estadisticas.append((canal(c).etiqueta, self._conjunto.formatear(c, e[0]), f"{e[2]:.2f}", self._conjunto.formatear(c, e[1])))
-            datos.append(DatosSesion(s.nombre, s.color, s.ruta.name, s.inicio, s.duracion, len(s.t), s.perfil, estadisticas))
+            origen = id(s.padre or s)  # De varias vueltas de la misma sesión, solo la primera lleva el perfil
+            sufijo = f" · V{s.numero_vuelta}" if s.padre and s.perfil.get("titulo") else ""
+            datos.append(DatosSesion(s.nombre, s.color, s.ruta.name, s.inicio, s.duracion, len(s.t), s.perfil, estadisticas, sufijo,
+                                     origen not in ya_con_perfil))
+            ya_con_perfil.add(origen)
         return Informe(op["titulo"], datos, op["perfil"], texto_tramo if op["estadisticas"] else None,
                        self._lineas_medida() if op["medida"] and self._medicion.completa else [],
                        self._zona.capturas() if op["graficas"] else [], icono_ventana(cargar_logo(64)).pixmap(96, 96))
@@ -368,6 +390,136 @@ class Analizador(QtWidgets.QMainWindow):
                           f"<b>Δt {formato_duracion(t.dt)}</b>  ·  <b>Δd {formato_distancia(t.dd)}</b>")
         return lineas
 
+    # ----- Circuito y vueltas -----
+    def alternar_vuelta(self, ses, numero: int) -> None:
+        """Marca o desmarca una vuelta en la tabla: las gráficas pasan a comparar las vueltas marcadas (sin ninguna, las sesiones enteras)."""
+        self._conjunto.seleccion.alternar(ses, numero)
+        self._reiniciar_eje()
+        self._refrescar(sesiones=False, conservar_zoom=False)
+
+    def vuelta_sola(self, ses, numero: int) -> None:
+        self._conjunto.seleccion.solo(ses, numero)
+        self._reiniciar_eje()
+        self._refrescar(sesiones=False, conservar_zoom=False)
+
+    def elegir_vueltas(self, que: str) -> None:
+        """Botones «Mejor», «Todas las válidas» y «Ninguna» de la tabla de vueltas."""
+        seleccion = self._conjunto.seleccion
+        if que == "ninguna":
+            seleccion.limpiar()
+        else:
+            for s in self._conjunto.sesiones_visibles:
+                a = s.analisis_vueltas
+                seleccion.elegir(s, ([a.mejor.numero] if a.mejor else []) if que == "mejor" else [f.numero for f in a.validas])
+        self._reiniciar_eje()
+        self._refrescar(sesiones=False, conservar_zoom=False)
+
+    def _reiniciar_eje(self) -> None:
+        """Las gráficas han pasado de sesiones enteras a vueltas (o al revés, o a otras vueltas): el eje X cuenta desde otro origen,
+        así que el cursor y las marcas de medida (que estaban en el eje anterior) vuelven al principio."""
+        self._cursor_x = 0.0
+        self._medicion.limpiar()
+        if self._estadisticas.modo == PanelEstadisticas.MEDIDA:
+            self._estadisticas.poner_modo(PanelEstadisticas.VISIBLE)
+
+    def _vueltas_cambiadas(self, sesiones: list) -> None:
+        """Las vueltas (o el circuito) de estas sesiones han cambiado: lo elegido en ellas ya no vale y se rehace todo lo que las usa."""
+        for s in sesiones:
+            self._conjunto.seleccion.quitar_sesion(s)
+        self._conjunto.vueltas_cambiadas()
+        self._reiniciar_eje()
+        self._refrescar(sesiones=False, conservar_zoom=False)
+
+    def cursor_desde_mapa(self, objeto, i: int) -> None:
+        """Clic en el mapa: el cursor va a ese punto del recorrido (también si estaba fijado, porque el clic es una orden explícita)."""
+        xs = self._abscisa.valores(objeto)
+        if xs is None or not 0 <= i < len(xs):
+            self.statusBar().showMessage(f"«{objeto.nombre}» no tiene datos de {self._abscisa.nombre.lower()} (necesita el canal SPEED).", 6000)
+            return
+        self._cursor_x = float(xs[i])
+        self._actualizar_cursor()
+
+    def colocar_linea(self, modo: str, linea: LineaCruce) -> None:
+        """Pone la meta (y recalcula las vueltas al cruzarla) o añade un sector, en las sesiones visibles cuyo recorrido pasa por ahí."""
+        afectadas = [s for s in self._conjunto.sesiones_visibles if s.trayectoria and s.trayectoria.pasa_cerca(linea.lat, linea.lon)]
+        if not afectadas:
+            self.statusBar().showMessage("Esa línea no cae sobre el recorrido de ninguna sesión visible.", 8000)
+            return
+        sin_cruces = []
+        for s in afectadas:
+            c = s.circuito.copia() if s.circuito else Circuito()
+            if modo == "meta":
+                c.meta, c.origen = linea, "colocada a mano"
+                s.poner_circuito(c, recalcular_vueltas=True)
+                if s.origen_vueltas != "al cruzar la meta del circuito":
+                    sin_cruces.append(s.nombre)
+            else:
+                c.sectores.append(linea)
+                s.poner_circuito(c)
+        if modo == "meta":
+            self._vueltas_cambiadas(afectadas)
+            self.statusBar().showMessage(("La meta no se cruza en: " + ", ".join(sin_cruces) + " (se dejan sus vueltas anteriores)." if sin_cruces
+                                          else "Meta colocada: las vueltas se han vuelto a calcular al cruzarla."), 10000)
+        else:
+            self._actualizar_circuito()  # Los tiempos de sector cambian, pero las vueltas (y las elegidas) siguen siendo las mismas
+            self.statusBar().showMessage(f"Sector añadido ({len(afectadas[0].circuito.sectores)} en total). Sigue haciendo clic para añadir más, o pulsa «+ Sector» para terminar.", 10000)
+
+    def quitar_sectores(self) -> None:
+        for s in self._conjunto.sesiones_visibles:
+            if s.circuito and s.circuito.sectores:
+                c = s.circuito.copia()
+                c.sectores = []
+                s.poner_circuito(c)
+        self._actualizar_circuito()
+
+    def restaurar_vueltas(self) -> None:
+        cambiadas = [s for s in self._conjunto.sesiones_visibles if s.vueltas_restaurables]
+        for s in cambiadas:
+            s.restaurar_vueltas()
+        self._vueltas_cambiadas(cambiadas)
+
+    def guardar_circuito(self) -> None:
+        """Guarda la meta y los sectores con un nombre en la base de circuitos (se reconocen al abrir otras sesiones por el mismo sitio)."""
+        ses = next((s for s in self._conjunto.sesiones_visibles if s.circuito and s.circuito.meta is not None), None)
+        if ses is None:
+            self.statusBar().showMessage("Coloca primero la meta del circuito (botón «Meta»).", 8000)
+            return
+        inicial = ses.circuito.nombre or str(ses.perfil.get("circuito") or "")
+        nombre, aceptado = QtWidgets.QInputDialog.getText(self, "Guardar circuito", "Nombre del circuito:", text=inicial)
+        nombre = nombre.strip()
+        if not aceptado or not nombre:
+            return
+        if nombre in self._circuitos and QtWidgets.QMessageBox.question(
+                self, "Guardar circuito", f"Ya hay un circuito guardado con el nombre «{nombre}». ¿Sustituirlo?") != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
+        circuito = ses.circuito.copia()
+        circuito.nombre = nombre
+        self._circuitos.poner(circuito)
+        for s in self._conjunto.sesiones_visibles:  # Las sesiones de este mismo circuito pasan a llamarse igual
+            if s.circuito and s.circuito.meta is not None and s.trayectoria and s.trayectoria.pasa_cerca(circuito.meta.lat, circuito.meta.lon):
+                s.circuito.nombre = nombre
+        try:
+            self._circuitos.guardar(archivo_circuitos())
+            self.statusBar().showMessage(f"Circuito «{nombre}» guardado: se reconocerá al abrir sesiones por el mismo sitio.", 10000)
+        except OSError as e:
+            self.statusBar().showMessage(f"El circuito está en el programa pero no se ha podido guardar en disco: {e}", 15000)
+
+    def _actualizar_lineas_vuelta(self) -> None:
+        """Con sesiones enteras en las gráficas, marca donde empieza cada vuelta de la primera sesión visible que las tenga
+        (comparando vueltas no hace falta: cada gráfica ya es una vuelta)."""
+        lineas = []
+        ref = next((s for s in self._conjunto.visibles if s.vueltas), None) if not self._conjunto.seleccion else None
+        for v in (ref.vueltas[1:] if ref else []):  # La primera vuelta empieza donde empieza la sesión: no lleva línea
+            x = v.inicio if self._abscisa is TIEMPO else ref.distancia_en(v.inicio)
+            if x is not None:
+                lineas.append((x, f"V{v.numero}"))
+        self._zona.poner_vueltas(lineas)
+
+    def _actualizar_circuito(self) -> None:
+        if self._pestanas.currentWidget() is self._circuito:  # Solo se dibuja si se está viendo
+            self._circuito.actualizar(self._conjunto)
+            self._circuito.poner_cursor(self._conjunto, self._cursor_x, self._abscisa, self._disposicion.canales)
+
     # ----- Pantalla -----
     def _refrescar(self, sesiones: bool = True, conservar_zoom: bool = True) -> None:
         if sesiones:
@@ -382,6 +534,8 @@ class Analizador(QtWidgets.QMainWindow):
         self._informe.poner_sesiones([s.nombre for s in self._conjunto])
         self._actualizar_informe()
         self._actualizar_marcas()  # También redibuja las estadísticas y el histograma
+        self._actualizar_lineas_vuelta()
+        self._actualizar_circuito()
 
     def _avisar_sin_distancia(self) -> None:
         if self._abscisa is DISTANCIA:
@@ -398,6 +552,8 @@ class Analizador(QtWidgets.QMainWindow):
         self._cabecera.poner_posicion(self._abscisa.formatear(self._cursor_x))
         self._zona.poner_cursor(self._conjunto, self._cursor_x, self._abscisa)
         self._panel.actualizar_valores(self._conjunto, self._cursor_x, self._abscisa)
+        if self._pestanas.currentWidget() is self._circuito:
+            self._circuito.poner_cursor(self._conjunto, self._cursor_x, self._abscisa, self._disposicion.canales)
 
     def _cambio_pestana(self, i: int) -> None:
         pestana = self._pestanas.widget(i)
@@ -408,6 +564,8 @@ class Analizador(QtWidgets.QMainWindow):
             self._actualizar_histograma()
         elif pestana is self._dispersion:
             self._actualizar_dispersion()
+        elif pestana is self._circuito:
+            self._actualizar_circuito()
 
     def _actualizar_informe(self) -> None:
         self._informe.actualizar(self._conjunto, self._disposicion.canales, self._zona.rango, self._abscisa)

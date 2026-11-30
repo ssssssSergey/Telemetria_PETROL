@@ -19,3 +19,11 @@ def archivo_canales_matematicos() -> Path:
     Es un JSON legible: se puede copiar a otro ordenador o compartir con el equipo.
     """
     return Path.home() / "Telemetria_PETROL" / "canales_matematicos.json"
+
+
+def archivo_circuitos() -> Path:
+    """Archivo donde el analizador guarda los circuitos (meta y sectores) para reconocerlos al abrir otras sesiones.
+
+    Es un JSON legible: se puede copiar a otro ordenador o compartir con el equipo.
+    """
+    return Path.home() / "Telemetria_PETROL" / "circuitos.json"

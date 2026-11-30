@@ -411,6 +411,7 @@ class ZonaGraficas(QtWidgets.QWidget):
         self._xmax = 1.0
         self._midiendo = False
         self._marcas: tuple[float | None, float | None] = (None, None)
+        self._vueltas: list[tuple[float, str]] = []  # Líneas de cambio de vuelta
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
@@ -471,6 +472,7 @@ class ZonaGraficas(QtWidgets.QWidget):
             g.marcaArrastrada.connect(self.marcaArrastrada.emit)
             g.modo_medir(self._midiendo)
             g.poner_marcas(*self._marcas)
+            g.poner_vueltas(self._vueltas)
             if self._graficas:
                 g.getPlotItem().setXLink(self._graficas[0].getPlotItem())  # Todas comparten el eje X
             self._graficas.append(g)
@@ -495,6 +497,12 @@ class ZonaGraficas(QtWidgets.QWidget):
         dibujadas = [s for s in conjunto.visibles if abscisa.valores(s) is not None]  # Las que no se dibujan, tampoco salen en la leyenda
         for g in self._graficas:
             g.poner_cursor(x, {c: [(s.color, conjunto.formatear(c, s.valor_en(c, x, abscisa))) for s in dibujadas] for c in g.canales})
+
+    def poner_vueltas(self, lineas: list[tuple[float, str]]) -> None:
+        """Líneas de cambio de vuelta (posición X, rótulo) en todas las gráficas; se conservan al reconstruirlas."""
+        self._vueltas = list(lineas)
+        for g in self._graficas:
+            g.poner_vueltas(self._vueltas)
 
     # ----- Medida entre dos puntos -----
     def modo_medir(self, activo: bool) -> None:

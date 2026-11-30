@@ -29,6 +29,8 @@ class DatosSesion:
     muestras: int
     perfil: PerfilRodada
     estadisticas: list[tuple[str, str, str, str]] = field(default_factory=list)  # (canal, mínimo, media, máximo) ya escritos
+    sufijo: str = ""          # Se añade al título: « · V3» cuando es una vuelta de una sesión
+    con_perfil: bool = True   # Si se escribe su perfil (de varias vueltas de la misma sesión, solo la primera lo lleva)
 
 
 @dataclass
@@ -64,11 +66,11 @@ class Informe:
                 f'{datetime.now().strftime("%d/%m/%Y")}</span></td></tr></table><p></p>')
 
     def _sesion(self, s: DatosSesion) -> str:
-        titulo = s.perfil.get("titulo") or s.nombre
+        titulo = (s.perfil.get("titulo") or s.nombre) + s.sufijo
         cuando = (s.inicio.strftime("%d/%m/%Y %H:%M:%S") + "  ·  ") if s.inicio else ""
         trozos = [f'<h2 style="color: {estilo.PRIMARIO};"><span style="color: {s.color};">■</span> {escape(titulo)}</h2>',
                   f'<p style="color: #777777;">Archivo {escape(s.archivo)}  ·  {escape(cuando)}duración {formato_tiempo(s.duracion)}  ·  {s.muestras} muestras</p>']
-        if self.perfil:
+        if self.perfil and s.con_perfil:
             trozos.append(self._perfil(s.perfil))
         if self.tramo_estadisticas is not None:
             trozos.append(self._estadisticas(s))
