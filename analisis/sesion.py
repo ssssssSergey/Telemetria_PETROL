@@ -1,16 +1,19 @@
 """Modelo de datos del analizador (sin interfaz gráfica): las sesiones (de un CSV de la STM32 o de un .xrk de RaceStudio3) y el conjunto de sesiones cargadas."""
 from __future__ import annotations
 
+import copy
 import csv
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 
 from comun.canales import CANAL_VELOCIDAD, Canal, canal, registrar_externo
+from .circuito import BaseCircuitos, Circuito, Trayectoria, Vuelta  # noqa: F401 (Vuelta se reexporta: antes estaba aquí)
 from .lector_xrk import leer_xrk
 from .perfil import PerfilRodada
+from .vueltas import AnalisisVueltas, SeleccionVueltas
 
 COLUMNAS_TIEMPO = ("t_rx", "t")  # Columnas del CSV que son tiempo y no canales
 
@@ -121,20 +124,6 @@ class Tramo:
     dd: float | None  # metros
 
 
-@dataclass(frozen=True)
-class Vuelta:
-    """Una vuelta de la sesión (solo la traen los archivos de RaceStudio3): cuándo empieza y acaba, en segundos de la sesión."""
-
-    numero: int
-    inicio: float
-    fin: float
-    tipo: str = ""  # «full», «in», «out»...
-
-    @property
-    def duracion(self) -> float:
-        return self.fin - self.inicio
-
-
 class Sesion:
     """Una sesión = un archivo de telemetría ya leído, con su eje de tiempo en segundos y todos sus canales con la misma longitud.
 
@@ -155,7 +144,14 @@ class Sesion:
         self.inicio: datetime | None = None
         self.t: np.ndarray = np.empty(0)
         self.canales: dict[str, np.ndarray] = {}
-        self.vueltas: list[Vuelta] = []
+        self.vueltas: list[Vuelta] = []   # Las trae el registrador (.xrk) o salen de cruzar la meta del circuito
+        self.origen_vueltas = ""          # De dónde salen las vueltas (texto para el usuario)
+        self.circuito: Circuito | None = None  # Meta y sectores (ver circuito.py)
+        self.padre: Sesion | None = None  # Si esta sesión es el recorte de una vuelta de otra, cuál; y qué vuelta
+        self.numero_vuelta: int | None = None
+        self._trayectoria: Trayectoria | None = None
+        self._trayectoria_calculada = False
+        self._analisis: AnalisisVueltas | None = None
         self._tiempo_real = True          # False si el eje de tiempo es solo el número de muestra
         self.derivados: set[str] = set()  # Nombres de los canales de «canales» que no vienen del archivo sino que están calculados
         self._pesos: np.ndarray | None = None
@@ -163,6 +159,9 @@ class Sesion:
         self._distancia: np.ndarray | None = None
         self._distancia_calculada = False
         self._cargar()
+        self._vueltas_archivo = (list(self.vueltas), self.origen_vueltas)  # Las del archivo, por si se sustituyen por las de una meta puesta a mano
+        if self.trayectoria and self.vueltas:  # Con las vueltas del registrador se deduce dónde está la meta
+            self.circuito = Circuito.deducir(self.trayectoria, self.vueltas, self.perfil.get("circuito") or "")
 
     def _cargar(self) -> None:
         """Lee el archivo y rellena t, canales (y, si los hay, inicio y vueltas). Lanza OSError o ValueError si no se puede."""
@@ -172,12 +171,87 @@ class Sesion:
         """Texto emergente de la lista de sesiones: dónde está el archivo y qué contiene."""
         lineas = [str(self.ruta), f"{len(self.t)} muestras"]
         if self.vueltas:
-            lineas.append(f"{len(self.vueltas)} vueltas")
+            lineas.append(f"{len(self.vueltas)} vueltas" + (f" ({self.origen_vueltas})" if self.origen_vueltas else ""))
+        if self.trayectoria:
+            lineas.append(f"Con posición GPS ({self.trayectoria.n_validas} puntos)")
         return "\n".join(lineas)
 
     def guardar_perfil(self) -> None:
         """Guarda el perfil de rodada junto al archivo (lanza OSError si no se puede escribir)."""
         self.perfil.guardar(self.ruta)
+
+    # ----- Circuito y vueltas -----
+    @property
+    def trayectoria(self) -> Trayectoria | None:
+        """Recorrido GPS de la sesión (para el mapa y las vueltas), o None si no tiene canales de posición o no hay tiempo real."""
+        if not self._trayectoria_calculada:
+            self._trayectoria = Trayectoria.desde_canales(self.t, self.canales) if self._tiempo_real else None
+            self._trayectoria_calculada = True
+        return self._trayectoria
+
+    @property
+    def analisis_vueltas(self) -> AnalisisVueltas:
+        """Las vueltas medidas (tiempos, válidas, mejor, sectores...). Se recalcula si cambian las vueltas o el circuito."""
+        if self._analisis is None:
+            self._analisis = AnalisisVueltas(self)
+        return self._analisis
+
+    def poner_circuito(self, circuito: Circuito | None, recalcular_vueltas: bool = False) -> None:
+        """Cambia el circuito (meta y sectores). Con «recalcular_vueltas», las vueltas se vuelven a sacar de cruzar la meta
+        (si no sale ninguna, se dejan las que había)."""
+        self.circuito = circuito
+        self._analisis = None
+        if recalcular_vueltas and circuito and self.trayectoria:
+            nuevas = circuito.detectar_vueltas(self.trayectoria)
+            if nuevas:
+                self.vueltas, self.origen_vueltas = nuevas, "al cruzar la meta del circuito"
+
+    def restaurar_vueltas(self) -> None:
+        """Vuelve a las vueltas que traía el archivo (p. ej. las del registrador, si se habían sustituido por las de una meta puesta a mano).
+        La meta vuelve a donde se cortaban esas vueltas; los sectores se conservan."""
+        self.vueltas, self.origen_vueltas = list(self._vueltas_archivo[0]), self._vueltas_archivo[1]
+        if self.circuito is not None and self.trayectoria is not None:
+            original = Circuito.deducir(self.trayectoria, self.vueltas)
+            if original is not None:
+                self.circuito = self.circuito.copia()
+                self.circuito.meta, self.circuito.origen = original.meta, original.origen
+        self._analisis = None
+
+    @property
+    def vueltas_sustituidas(self) -> bool:
+        """True si las vueltas ya no son las del archivo (se han vuelto a calcular con otra meta)."""
+        return self.vueltas != self._vueltas_archivo[0]
+
+    @property
+    def vueltas_restaurables(self) -> bool:
+        """True si se puede volver a las vueltas del archivo: se han sustituido y el archivo traía alguna (un CSV con GPS no las trae)."""
+        return self.vueltas_sustituidas and bool(self._vueltas_archivo[0])
+
+    def distancia_en(self, instante: float) -> float | None:
+        """Distancia recorrida (m) en un instante de la sesión; None si no hay distancia o el instante cae más de medio segundo fuera
+        (la última vuelta de un .xrk puede acabar unos milisegundos después de la última muestra)."""
+        d = self.distancia
+        if d is None or not len(self.t) or instante < self.t[0] - 0.5 or instante > self.t[-1] + 0.5:
+            return None
+        return float(np.interp(instante, self.t, d))
+
+    def recorte(self, vuelta: Vuelta, nombre: str, color: str) -> "Sesion | None":
+        """Una sesión nueva con solo una vuelta, para compararla con otras: su tiempo y su distancia cuentan desde el inicio de la vuelta
+        (los datos no se copian, son un tramo de los de esta sesión). None si la vuelta tiene menos de dos muestras."""
+        i, j = int(np.searchsorted(self.t, vuelta.inicio, "left")), int(np.searchsorted(self.t, vuelta.fin, "right"))
+        if j - i < 2:
+            return None
+        r = copy.copy(self)
+        r.nombre, r.color, r.visible = nombre, color, True
+        r.t = self.t[i:j] - vuelta.inicio
+        r.canales = {n: v[i:j] for n, v in self.canales.items()}
+        r.vueltas, r.origen_vueltas = [Vuelta(vuelta.numero, 0.0, vuelta.duracion, vuelta.tipo)], ""
+        r.padre, r.numero_vuelta = self, vuelta.numero
+        r.inicio = self.inicio + timedelta(seconds=vuelta.inicio) if self.inicio else None
+        r.derivados = set(self.derivados)
+        r._distancia, r._distancia_calculada, r._pesos, r._analisis = None, False, None, None
+        r._trayectoria, r._trayectoria_calculada = (self.trayectoria.recortar(i, j, vuelta.inicio) if self.trayectoria else None), True
+        return r
 
     # ----- Canales calculados (matemáticos) -----
     def poner_derivado(self, nombre: str, valores: np.ndarray) -> bool:
@@ -222,15 +296,20 @@ class Sesion:
         xs = abscisa.valores(self)
         return float(xs[-1]) if xs is not None and len(xs) else 0.0
 
-    def valor_en(self, nombre: str, x: float, abscisa: Abscisa = TIEMPO) -> float | None:
-        """Valor del canal en la muestra más cercana a la posición x del eje (None si no hay dato)."""
-        y, xs = self.canales.get(nombre), abscisa.valores(self)
-        if y is None or xs is None or x < xs[0] - abscisa.tolerancia or x > xs[-1] + abscisa.tolerancia:
+    def indice_en(self, x: float, abscisa: Abscisa = TIEMPO) -> int | None:
+        """Índice de la muestra más cercana a la posición x del eje (None si x cae fuera de la sesión o no hay eje)."""
+        xs = abscisa.valores(self)
+        if xs is None or not len(xs) or x < xs[0] - abscisa.tolerancia or x > xs[-1] + abscisa.tolerancia:
             return None
         i = min(int(np.searchsorted(xs, x)), len(xs) - 1)
         if i > 0 and abs(xs[i - 1] - x) <= abs(xs[i] - x):
             i -= 1
-        return None if np.isnan(y[i]) else float(y[i])
+        return i
+
+    def valor_en(self, nombre: str, x: float, abscisa: Abscisa = TIEMPO) -> float | None:
+        """Valor del canal en la muestra más cercana a la posición x del eje (None si no hay dato)."""
+        y, i = self.canales.get(nombre), self.indice_en(x, abscisa)
+        return None if y is None or i is None or np.isnan(y[i]) else float(y[i])
 
     def estadisticas(self, nombre: str, rango: tuple[float, float] | None = None,
                      abscisa: Abscisa = TIEMPO) -> tuple[float, float, float] | None:
@@ -376,6 +455,7 @@ class SesionXRK(Sesion):
         datos = leer_xrk(self.ruta)
         self.t, self.canales, self.inicio = datos.t, datos.canales, datos.inicio
         self.vueltas = [Vuelta(v.numero, v.inicio, v.fin, v.tipo) for v in datos.vueltas]
+        self.origen_vueltas = "del registrador"
         self.origen_velocidad = self._poner_velocidad()
         for nombre in self.canales:  # Cada canal con la unidad y los decimales que trae el archivo (si el catálogo no los tiene ya)
             registrar_externo(Canal(nombre, nombre, datos.unidades.get(nombre, ""), datos.decimales.get(nombre)))
@@ -437,11 +517,14 @@ def abrir_sesion(ruta: str | Path, color: str) -> Sesion:
 class ConjuntoSesiones:
     """Las sesiones cargadas, la lista unida de sus canales y cómo se escribe cada valor."""
 
-    def __init__(self, colores: list[str]):
+    def __init__(self, colores: list[str], colores_vuelta: list[str] | None = None, circuitos: BaseCircuitos | None = None):
         self._colores = colores
         self._sesiones: list[Sesion] = []
         self._canales: list[str] = []
         self._entero: dict[str, bool] = {}  # canal -> True si todos sus datos son enteros
+        self.seleccion = SeleccionVueltas(colores_vuelta or colores)  # Vueltas que se comparan en las gráficas
+        self.circuitos = circuitos if circuitos is not None else BaseCircuitos()  # Circuitos guardados (se reconocen al abrir una sesión con GPS)
+        self._recortes: dict[tuple[int, int], Sesion | None] = {}  # (sesión, vuelta) -> su recorte, para no rehacerlo en cada consulta
 
     def __iter__(self):
         return iter(self._sesiones)
@@ -474,7 +557,33 @@ class ConjuntoSesiones:
 
     @property
     def visibles(self) -> list[Sesion]:
+        """Lo que se dibuja: las sesiones visibles enteras o, si se han elegido vueltas, esas vueltas de las sesiones visibles
+        (cada una como una sesión que empieza en 0, con el color de la vuelta)."""
+        if not self.seleccion:
+            return [s for s in self._sesiones if s.visible]
+        vistas = [self._recorte(s, n) for s, n in self.seleccion if s.visible]
+        return [v for v in vistas if v is not None]
+
+    @property
+    def sesiones_visibles(self) -> list[Sesion]:
+        """Las sesiones visibles enteras (aunque haya vueltas elegidas)."""
         return [s for s in self._sesiones if s.visible]
+
+    def _recorte(self, ses: Sesion, numero: int) -> Sesion | None:
+        clave = (id(ses), numero)
+        if clave not in self._recortes:
+            vuelta = next((v for v in ses.vueltas if v.numero == numero), None)
+            color = self.seleccion.color(ses, numero)
+            self._recortes[clave] = ses.recorte(vuelta, f"{ses.nombre} · V{numero}", color) if vuelta and color else None
+        recorte = self._recortes[clave]
+        if recorte is not None and recorte.color != self.seleccion.color(ses, numero):  # Su color cambió al quitar otras vueltas
+            recorte.color = self.seleccion.color(ses, numero)
+        return recorte
+
+    def vueltas_cambiadas(self) -> None:
+        """Hay que llamarla cuando cambian las vueltas o el circuito de una sesión: se rehacen los recortes y se quita de la selección lo que ya no existe."""
+        self.seleccion.conservar_existentes(self._sesiones)
+        self._recortes.clear()
 
     def extension_visible(self, abscisa: Abscisa = TIEMPO) -> float:
         """Lo más largo que llega el eje X entre las sesiones visibles (nunca 0, para poder dibujar)."""
@@ -495,16 +604,26 @@ class ConjuntoSesiones:
         usados = {s.color for s in self._sesiones}
         color = next((c for c in self._colores if c not in usados), self._colores[len(self._sesiones) % len(self._colores)])
         ses = abrir_sesion(ruta, color)
+        self._reconocer_circuito(ses)
         self._sesiones.append(ses)
         self.recalcular()
         return ses
 
+    def _reconocer_circuito(self, ses: Sesion) -> None:
+        """Si la sesión tiene GPS y su recorrido cruza la meta de un circuito guardado, usa ese circuito (con sus sectores).
+        Las vueltas del registrador se respetan; si no las trae, salen de cruzar la meta."""
+        conocido = self.circuitos.reconocer(ses.trayectoria) if ses.trayectoria else None
+        if conocido is not None:
+            ses.poner_circuito(conocido, recalcular_vueltas=not ses.vueltas)
+
     def quitar(self, ses: Sesion) -> None:
         self._sesiones.remove(ses)
+        self.seleccion.quitar_sesion(ses)
         self.recalcular()
 
     def recalcular(self) -> None:
         """Rehace la lista unida de canales (hay que llamarla si se añaden o quitan canales calculados en las sesiones)."""
+        self._recortes.clear()  # Los recortes copian los canales: si cambian los canales calculados, hay que rehacerlos
         self._canales = list(dict.fromkeys(c for s in self._sesiones for c in s.canales))  # Unión conservando el orden
         self._entero = {c: all(np.all(np.nan_to_num(s.canales[c]) % 1 == 0) for s in self._sesiones if c in s.canales)
                         for c in self._canales}

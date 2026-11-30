@@ -223,6 +223,7 @@ class GraficaCanales(GraficaBase):
         self._xmax = xmax
         self._midiendo = False
         self._vistas: dict[str, pg.ViewBox] = {}
+        self._lineas_vuelta: list[pg.InfiniteLine] = []
         self.setMinimumHeight(estilo.ALTURA_GRAFICA)
         pi = self.getPlotItem()
         pi.showGrid(x=True, y=True, alpha=0.35)
@@ -379,6 +380,20 @@ class GraficaCanales(GraficaBase):
         self._tramo.setVisible(a is not None and b is not None)
         if a is not None and b is not None:
             self._tramo.setRegion((min(a, b), max(a, b)))
+
+    def poner_vueltas(self, lineas: list[tuple[float, str]]) -> None:
+        """Líneas verticales de puntos donde empieza cada vuelta (posición X, rótulo); lista vacía = sin líneas."""
+        pi = self.getPlotItem()
+        for linea in self._lineas_vuelta:
+            pi.removeItem(linea)
+        self._lineas_vuelta = []
+        for x, texto in lineas:
+            linea = pg.InfiniteLine(pos=x, angle=90, movable=False, pen=pg.mkPen(estilo.COLOR_LINEA_VUELTA, width=1.2, style=Qt.PenStyle.DotLine),
+                                    label=texto, labelOpts={"position": 0.05, "color": estilo.COLOR_LINEA_VUELTA, "fill": (255, 255, 255, 215),
+                                                            "movable": False})
+            linea.setZValue(-5)
+            pi.addItem(linea, ignoreBounds=True)
+            self._lineas_vuelta.append(linea)
 
     def _clic(self, ev):
         if ev.button() != Qt.MouseButton.LeftButton or not self.vista.sceneBoundingRect().contains(ev.scenePos()):
