@@ -265,6 +265,11 @@ ANALIZADOR  (paquete analisis/)
         una meta puesta a mano.
       * Posición: los canales GPS Latitude / GPS Longitude dan el recorrido
         del mapa (las muestras sin fix, o en 0,0, no se dibujan).
+        Tampoco se usan las muestras del GPS con fix 2D o con una precisión
+        peor que 100 m (GPS_Position_Accuracy): al coger señal el receptor
+        puede dar una posición a casi 1 km y 190 km/h estando parado, que
+        dibujaba una línea en el mapa y falseaba la velocidad máxima.
+        Umbrales en FIX_MINIMO y PRECISION_MAX_M de analisis/lector_xrk.py.
       * El perfil se guarda junto al .xrk: rodada.xrk -> rodada.perfil.json.
   - Dependencias: PyQt6, pyqtgraph, numpy; opcional libxrk (para los .xrk).
 

@@ -26,7 +26,10 @@ INICIO_GPS = datetime(1980, 1, 6)   # Origen de la semana GPS
 # Unidades de RaceStudio -> como se escriben en el analizador
 UNIDADES = {"C": "°C", "deg": "°", "deg/s": "°/s", "gear": ""}
 UNIDADES_DISCRETAS = {"gear", "#"}  # Canales con estas unidades son contadores/estados: no se interpolan
-CANAL_FIX = "GPS_Fix"               # 0 = el GPS todavía no tiene posición
+CANAL_FIX = "GPS_Fix"               # 0 = el GPS todavía no tiene posición; 2 = solo 2D (posición poco fiable); 3 = 3D
+CANAL_PRECISION = "GPS_Position_Accuracy"  # Precisión estimada de la posición, en metros
+FIX_MINIMO = 3                      # Por debajo (sin fix o fix 2D) la muestra del GPS no se usa
+PRECISION_MAX_M = 100.0             # Una muestra con la precisión peor que esto no se usa (en marcha suele ser de 2 a 10 m)
 MEDIDAS_GPS = ("GPS Speed", "GPS Latitude", "GPS Longitude", "GPS Altitude", "GPS_InlineAcc", "GPS_LateralAcc", "GPS_Yaw_Rate")  # Lo que no vale sin fix
 
 
@@ -119,15 +122,23 @@ def _canal_crudo(tabla, nombre: str) -> tuple[np.ndarray, np.ndarray, dict[str, 
 
 
 def _quitar_gps_sin_fix(crudos: dict) -> None:
-    """Las muestras del GPS anteriores al primer fix traen ceros de relleno (velocidad 0, aceleración 0...) que no son medidas:
-    se dejan sin dato, para que no se unan con una recta a la primera medida de verdad (eso inventaría velocidad y distancia)."""
+    """Deja sin dato las muestras del GPS que no son una medida fiable, para que no se unan con una recta a las buenas:
+      · antes del primer fix vienen ceros de relleno (velocidad 0, aceleración 0...);
+      · al coger señal, el receptor puede dar una o dos muestras con fix 2D, pocos satélites y una precisión de kilómetros:
+        una posición lejos del circuito y una velocidad inventada (p. ej. 190 km/h parado), que dibujaría una línea en el
+        mapa, falsearía la velocidad máxima y la distancia.
+    Se descartan las muestras con fix menor que FIX_MINIMO o con precisión peor que PRECISION_MAX_M."""
     fix = crudos.get(CANAL_FIX)
     if fix is None:
         return
     tc_fix, v_fix, _ = fix
+    malas = ~(v_fix >= FIX_MINIMO)
+    precision = crudos.get(CANAL_PRECISION)
+    if precision is not None and np.array_equal(precision[0], tc_fix):
+        malas |= precision[1] > PRECISION_MAX_M
     for nombre in MEDIDAS_GPS:
         if nombre in crudos and len(crudos[nombre][0]) == len(tc_fix) and np.array_equal(crudos[nombre][0], tc_fix):  # Mismas muestras que el fix
-            crudos[nombre][1][v_fix == 0] = np.nan
+            crudos[nombre][1][malas] = np.nan
 
 
 def _es_continuo(meta: dict[str, str]) -> bool:
