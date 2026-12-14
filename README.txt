@@ -105,6 +105,17 @@ ANALIZADOR  (paquete analisis/)
       primer tono (el color base). Las gamas están en analisis/colores.py y el
       orden en que se reparten en GAMAS_SESION / GAMAS_VUELTA de
       analisis/estilo.py.
+    * Vueltas (como la tira de vueltas de RaceStudio3): bajo las gráficas,
+      una fila por sesión visible con vueltas; cada vuelta es una casilla
+      de anchura proporcional a lo que dura, con su número y su tiempo (la
+      mejor con estrella; las que no cuentan, en gris). Clic = marcar o
+      desmarcar la vuelta para compararla, doble clic = solo esa vuelta,
+      clic derecho = sus colores; botones "Mejor", "Todas las válidas" y
+      "Ninguna". Es la misma selección que la tabla de la pestaña
+      "Circuito" (lo que se marca en un sitio sale marcado en el otro). Al
+      pasar el ratón: tiempo, diferencia con la mejor y velocidades. Solo
+      aparece si alguna sesión visible tiene vueltas
+      (analisis/barra_vueltas.py).
     * Escala vertical: botón "Escala" de cada canal -> automática (se ajusta
       a lo que se ve) o mínimo y máximo fijos.
   - Perfil de rodada: cada sesión tiene un botón "Perfil" (pasa a "Perfil ✓"

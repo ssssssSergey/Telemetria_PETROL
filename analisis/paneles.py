@@ -492,6 +492,10 @@ class ZonaGraficas(QtWidgets.QWidget):
             self._vista.setXRange(0, self._xmax, padding=0.01)
         self._zoom_cambiado(self._vista, self._vista.viewRange()[0])
 
+    def poner_sobre_resumen(self, widget: QtWidgets.QWidget) -> None:
+        """Coloca un widget entre las gráficas y la tira de resumen (el selector de vueltas)."""
+        self.layout().insertWidget(1, widget)
+
     def capturas(self) -> list[QtGui.QImage]:
         """Una imagen de cada gráfica tal como se ve ahora (con su zoom, marcas y leyenda), para el informe en PDF."""
         return [g.grab().toImage() for g in self._graficas]

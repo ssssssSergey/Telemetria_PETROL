@@ -9,6 +9,7 @@ from comun.rutas import archivo_canales_matematicos, archivo_circuitos, carpeta_
 from . import estilo
 from comun.canales import canal
 from comun.estilo import cargar_logo, icono_ventana
+from .barra_vueltas import BarraVueltas
 from .circuito import BaseCircuitos, Circuito, LineaCruce
 from .dialogos import DialogoEscala, DialogoMatematicos
 from .dialogos_perfil import DialogoInforme, DialogoPerfil
@@ -53,6 +54,8 @@ class Analizador(QtWidgets.QMainWindow):
         self._panel = PanelLateral()
         self._barra = BarraGraficas()
         self._zona = ZonaGraficas()
+        self._vueltas = BarraVueltas()  # Elegir vueltas sin salir de la pestaña de gráficas (como RaceStudio3)
+        self._zona.poner_sobre_resumen(self._vueltas)
         self._estadisticas = PanelEstadisticas()
         self._informe = PestanaInforme()
         self._histograma = PestanaHistograma()
@@ -127,6 +130,11 @@ class Analizador(QtWidgets.QMainWindow):
         ci.circuitoGuardado.connect(self.guardar_circuito)
         ci.vueltasRestauradas.connect(self.restaurar_vueltas)
         ci.gamaVuelta.connect(self.poner_gama_vuelta)
+        tv = self._vueltas.tira
+        tv.vueltaAlternada.connect(self.alternar_vuelta)
+        tv.vueltaSola.connect(self.vuelta_sola)
+        tv.gamaVuelta.connect(self.poner_gama_vuelta)
+        self._vueltas.seleccionPedida.connect(self.elegir_vueltas)
         ci.aviso.connect(lambda texto: self.statusBar().showMessage(texto, 8000))
         self._pestanas.currentChanged.connect(self._cambio_pestana)
         QtGui.QShortcut(QtGui.QKeySequence("Space"), self).activated.connect(c.alternar_fijar)
@@ -547,6 +555,7 @@ class Analizador(QtWidgets.QMainWindow):
         self._actualizar_informe()
         self._actualizar_marcas()  # También redibuja las estadísticas y el histograma
         self._actualizar_lineas_vuelta()
+        self._vueltas.actualizar(self._conjunto)
         self._actualizar_circuito()
 
     def _avisar_sin_distancia(self) -> None:
