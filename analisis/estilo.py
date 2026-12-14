@@ -1,6 +1,7 @@
 """Configuración visual del analizador: textos y tamaños propios. La paleta y la hoja de estilos son comunes con el dashboard (comun/estilo.py)."""
 from comun.estilo import (ALTO_LOGO, BORDE, CABECERA, CELDA, CLARO, FONDO, HOJA, MEDIO, NOMBRE_EQUIPO, OSCURO,  # noqa: F401 (se reexportan)
                           PRIMARIO, RESALTE, ROJO, TENUE, TEXTO, TEXTO_CABECERA)
+from .colores import AZULES, CALIDA, FRIA, ROSAS, TIERRA, VERDES
 
 SUBTITULO = "Análisis de telemetría"
 ALTURA_GRAFICA = 120       # Altura mínima de cada gráfica (si no caben, aparece scroll)
@@ -14,8 +15,10 @@ VENTANA_FRACCION = 0.92    # La ventana nunca ocupa más de esta fracción de la
 
 COLOR_MARCA_A = "#0D47A1"  # Marcas de medida entre dos puntos
 COLOR_MARCA_B = "#E65100"
-COLORES_SESION = ["#7B2CBF", "#E8710A", "#0097A7", "#D81B60", "#2E7D32", "#1565C0", "#6D4C41", "#455A64"]
-COLORES_VUELTA = ["#E53935", "#1E88E5", "#43A047", "#FB8C00", "#8E24AA", "#00ACC1", "#F4511E", "#5E35B1", "#7CB342", "#D81B60", "#3949AB", "#00897B"]  # Una por vuelta comparada
+# Gama de color de cada sesión / vuelta comparada, en el orden en que se reparten (ver analisis/colores.py).
+# Las sesiones empiezan por la fría (morado, el color del equipo); las vueltas, por la cálida y la fría, que son las más distintas.
+GAMAS_SESION = [FRIA, CALIDA, VERDES, ROSAS, AZULES, TIERRA]
+GAMAS_VUELTA = [CALIDA, FRIA, VERDES, ROSAS, AZULES, TIERRA]
 COLOR_LINEA_VUELTA = "#8A8296"  # Líneas de cambio de vuelta en las gráficas de tiempo
 COLOR_META = "#111111"      # Línea de meta en el mapa
 COLOR_SECTOR = "#E65100"    # Líneas de sector en el mapa

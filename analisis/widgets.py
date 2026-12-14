@@ -8,6 +8,7 @@ import pyqtgraph as pg
 
 from comun.canales import canal
 from . import estilo
+from .colores import GAMAS, Gama
 from .sesion import Abscisa, Sesion, TIEMPO, formato_tiempo
 
 
@@ -18,6 +19,53 @@ def muestra_color(color: str, lado: int, radio: int) -> QtWidgets.QLabel:
     sw.setFixedSize(lado, lado)
     sw.setStyleSheet(f"background: {color}; border-radius: {radio}px; border: none;")
     return sw
+
+
+def icono_gama(gama: Gama, ancho: int, alto: int, radio: int = 3) -> QtGui.QPixmap:
+    """Muestra de una gama: una franja vertical por tono (el primero, el color base, más ancho)."""
+    pm = QtGui.QPixmap(ancho, alto)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QtGui.QPainter(pm)
+    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    camino = QtGui.QPainterPath()
+    camino.addRoundedRect(0, 0, ancho, alto, radio, radio)
+    p.setClipPath(camino)
+    n = len(gama.tonos)
+    base = ancho if n == 1 else ancho * 0.4  # El color base ocupa más
+    resto = (ancho - base) / max(1, n - 1)
+    x = 0.0
+    for i, tono in enumerate(gama.tonos):
+        w = base if i == 0 else resto
+        p.fillRect(QtCore.QRectF(x, 0, w + 0.5, alto), QtGui.QColor(tono))
+        x += w
+    p.end()
+    return pm
+
+
+def menu_gamas(padre: QtWidgets.QWidget, actual: Gama, al_elegir) -> QtWidgets.QMenu:
+    """Menú para elegir la gama de una sesión o vuelta: las predefinidas o un color único (con el selector de colores).
+    «al_elegir(gama)» se llama con la elegida."""
+    menu = QtWidgets.QMenu(padre)
+    menu.setToolTipsVisible(True)
+    titulo = menu.addAction("Colores (un tono por canal de cada gráfica):")
+    titulo.setEnabled(False)
+    for g in GAMAS:
+        accion = menu.addAction(QtGui.QIcon(icono_gama(g, 40, 14)), g.nombre)
+        accion.setCheckable(True)
+        accion.setChecked(g == actual)
+        accion.triggered.connect(lambda _c=False, g=g: al_elegir(g))
+    menu.addSeparator()
+    unico = menu.addAction(QtGui.QIcon(icono_gama(Gama.unica(actual.base), 40, 14)), "Color único…")
+    unico.setCheckable(True)
+    unico.setChecked(actual.es_unica)
+    unico.setToolTip("Todos los canales del mismo color; en una misma gráfica se distinguen por el tipo de línea")
+
+    def elegir_unico():
+        color = QtWidgets.QColorDialog.getColor(QtGui.QColor(actual.base), padre, "Color de la sesión / vuelta")
+        if color.isValid():
+            al_elegir(Gama.unica(color.name()))
+    unico.triggered.connect(elegir_unico)
+    return menu
 
 
 def vaciar(layout: QtWidgets.QLayout) -> None:
@@ -55,11 +103,20 @@ class FilaLista(QtWidgets.QFrame):
 
 
 class FilaSesion(FilaLista):
-    """Sesión cargada: quitar, color, nombre (con fecha y duración), botón del perfil de rodada y casilla «Ver»."""
+    """Sesión cargada: quitar, colores (gama), nombre (con fecha y duración), botón del perfil de rodada y casilla «Ver»."""
 
-    def __init__(self, ses: Sesion, al_quitar, al_visible, al_perfil):
+    def __init__(self, ses: Sesion, al_quitar, al_visible, al_perfil, al_gama):
         super().__init__("Quitar esta sesión", lambda: al_quitar(ses), 4, 8)
-        self._lay.addWidget(muestra_color(ses.color, 16, 3))
+        colores = QtWidgets.QToolButton()
+        colores.setIcon(QtGui.QIcon(icono_gama(ses.gama, 26, 16)))
+        colores.setIconSize(QtCore.QSize(26, 16))
+        colores.setAutoRaise(True)
+        colores.setCursor(Qt.CursorShape.PointingHandCursor)
+        colores.setStyleSheet("QToolButton { border: none; padding: 0; background: transparent; }")
+        colores.setToolTip(f"Colores de la sesión: {ses.gama.nombre}\nClic para cambiarlos (un tono por canal de cada gráfica)")
+        colores.clicked.connect(lambda: menu_gamas(colores, ses.gama, lambda g: al_gama(ses, g)).exec(
+            colores.mapToGlobal(QtCore.QPoint(0, colores.height()))))
+        self._lay.addWidget(colores)
         txt = QtWidgets.QVBoxLayout()
         txt.setSpacing(0)
         cuando = ses.inicio.strftime("%d/%m/%Y %H:%M:%S") + "  ·  " if ses.inicio else ""
@@ -89,7 +146,8 @@ class FilaCanalMostrado(FilaLista):
     Línea 2: en qué gráfica va el canal y su escala vertical."""
 
     def __init__(self, nombre: str, sesiones: list[Sesion], n_graficas: int, grafica: int, escala: tuple[float, float] | None,
-                 al_quitar, al_mover, al_escala):
+                 al_quitar, al_mover, al_escala, posicion: int = 0):
+        """«posicion»: qué canal es dentro de su gráfica (0 = el primero): decide el tono de la gama de cada sesión."""
         super().__init__("Dejar de mostrar este canal", lambda: al_quitar(nombre), 3, 6)
         negrita = "font-weight: 700; font-size: 13px;"
         lbl = QtWidgets.QLabel(canal(nombre).etiqueta)
@@ -99,7 +157,7 @@ class FilaCanalMostrado(FilaLista):
         self._lay.addWidget(lbl, 1)
         self._valores = []
         for s in sesiones:
-            self._lay.addWidget(muestra_color(s.color, 14, 2))
+            self._lay.addWidget(muestra_color(s.gama.tono(posicion), 14, 2))
             v = QtWidgets.QLabel("—")
             v.setMinimumWidth(46)
             v.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -201,8 +259,8 @@ class GraficaBase(pg.PlotWidget):
 class GraficaCanales(GraficaBase):
     """Gráfica con uno o varios canales, cada uno con su eje vertical y su escala; cursor, marcas de medida y leyenda.
 
-    El primer canal usa el eje de la izquierda y los demás ejes a la derecha. Como el color es el de la sesión, los canales de una
-    misma gráfica se distinguen por el tipo de línea (continua, rayas, puntos...).
+    El primer canal usa el eje de la izquierda y los demás ejes a la derecha. Cada sesión pinta su canal número i con el tono i de
+    su gama (ver colores.py), y además cada canal lleva su tipo de línea (continua, rayas, puntos...), por si la gama es de un solo color.
     """
 
     cursorMovido = QtCore.pyqtSignal(float)
@@ -323,7 +381,7 @@ class GraficaCanales(GraficaBase):
             for s in sesiones:
                 xs = self._abscisa.valores(s)
                 if nombre in s.canales and xs is not None:
-                    pluma = pg.mkPen(s.color, width=self.ANCHO_LINEA, style=self._ESTILOS[i % len(self._ESTILOS)])
+                    pluma = pg.mkPen(s.gama.tono(i), width=self.ANCHO_LINEA, style=self._ESTILOS[i % len(self._ESTILOS)])
                     curva = pg.PlotDataItem(xs, s.canales[nombre], pen=pluma, connect="finite")
                     (self.getPlotItem() if vb is self.vista else vb).addItem(curva)  # La principal, por el PlotItem (como pi.plot)
                     self._preparar_curva(curva)

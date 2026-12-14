@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from comun.canales import CANAL_VELOCIDAD, Canal, canal, registrar_externo
+from .colores import Gama, como_gama
 from .circuito import BaseCircuitos, Circuito, Trayectoria, Vuelta  # noqa: F401 (Vuelta se reexporta: antes estaba aquí)
 from .lector_xrk import leer_xrk
 from .perfil import PerfilRodada
@@ -135,10 +136,10 @@ class Sesion:
     descripcion = ""   # Cómo se llama el tipo de archivo en el cuadro de abrir
     sufijos: tuple[str, ...] = ()
 
-    def __init__(self, ruta: str | Path, color: str):
+    def __init__(self, ruta: str | Path, gama: Gama | str):
         self.ruta = Path(ruta).resolve()
         self.nombre = self.ruta.stem
-        self.color = color
+        self.gama = como_gama(gama)  # Familia de colores: un tono por canal de cada gráfica (ver colores.py)
         self.visible = True
         self.aviso: str | None = None     # Texto si ha habido algo raro con el tiempo
         self.inicio: datetime | None = None
@@ -235,14 +236,19 @@ class Sesion:
             return None
         return float(np.interp(instante, self.t, d))
 
-    def recorte(self, vuelta: Vuelta, nombre: str, color: str) -> "Sesion | None":
+    @property
+    def color(self) -> str:
+        """Color base de la sesión (el primer tono de su gama): el de su cuadradito, el mapa, el histograma, la dispersión..."""
+        return self.gama.base
+
+    def recorte(self, vuelta: Vuelta, nombre: str, gama: Gama) -> "Sesion | None":
         """Una sesión nueva con solo una vuelta, para compararla con otras: su tiempo y su distancia cuentan desde el inicio de la vuelta
         (los datos no se copian, son un tramo de los de esta sesión). None si la vuelta tiene menos de dos muestras."""
         i, j = int(np.searchsorted(self.t, vuelta.inicio, "left")), int(np.searchsorted(self.t, vuelta.fin, "right"))
         if j - i < 2:
             return None
         r = copy.copy(self)
-        r.nombre, r.color, r.visible = nombre, color, True
+        r.nombre, r.gama, r.visible = nombre, gama, True
         r.t = self.t[i:j] - vuelta.inicio
         r.canales = {n: v[i:j] for n, v in self.canales.items()}
         r.vueltas, r.origen_vueltas = [Vuelta(vuelta.numero, 0.0, vuelta.duracion, vuelta.tipo)], ""
@@ -505,24 +511,24 @@ def filtro_archivos() -> str:
     return f"Telemetría ({todos});;{cada_uno};;Todos los archivos (*)"
 
 
-def abrir_sesion(ruta: str | Path, color: str) -> Sesion:
+def abrir_sesion(ruta: str | Path, gama: Gama | str) -> Sesion:
     """Lee un archivo con la clase que corresponde a su extensión. Lanza OSError/ValueError si no se puede."""
     sufijo = Path(ruta).suffix.lower()
     for formato in FORMATOS:
         if sufijo in formato.sufijos:
-            return formato(ruta, color)
+            return formato(ruta, gama)
     raise ValueError(f"formato no admitido ({sufijo or 'sin extensión'}): usa {' o '.join(sufijos_admitidos())}.")
 
 
 class ConjuntoSesiones:
     """Las sesiones cargadas, la lista unida de sus canales y cómo se escribe cada valor."""
 
-    def __init__(self, colores: list[str], colores_vuelta: list[str] | None = None, circuitos: BaseCircuitos | None = None):
-        self._colores = colores
+    def __init__(self, gamas: list[Gama | str], gamas_vuelta: list[Gama | str] | None = None, circuitos: BaseCircuitos | None = None):
+        self._gamas = [como_gama(g) for g in gamas]
         self._sesiones: list[Sesion] = []
         self._canales: list[str] = []
         self._entero: dict[str, bool] = {}  # canal -> True si todos sus datos son enteros
-        self.seleccion = SeleccionVueltas(colores_vuelta or colores)  # Vueltas que se comparan en las gráficas
+        self.seleccion = SeleccionVueltas([como_gama(g) for g in gamas_vuelta] if gamas_vuelta else self._gamas)  # Vueltas que se comparan en las gráficas
         self.circuitos = circuitos if circuitos is not None else BaseCircuitos()  # Circuitos guardados (se reconocen al abrir una sesión con GPS)
         self._recortes: dict[tuple[int, int], Sesion | None] = {}  # (sesión, vuelta) -> su recorte, para no rehacerlo en cada consulta
 
@@ -573,11 +579,12 @@ class ConjuntoSesiones:
         clave = (id(ses), numero)
         if clave not in self._recortes:
             vuelta = next((v for v in ses.vueltas if v.numero == numero), None)
-            color = self.seleccion.color(ses, numero)
-            self._recortes[clave] = ses.recorte(vuelta, f"{ses.nombre} · V{numero}", color) if vuelta and color else None
+            gama = self.seleccion.gama(ses, numero)
+            self._recortes[clave] = ses.recorte(vuelta, f"{ses.nombre} · V{numero}", gama) if vuelta and gama else None
         recorte = self._recortes[clave]
-        if recorte is not None and recorte.color != self.seleccion.color(ses, numero):  # Su color cambió al quitar otras vueltas
-            recorte.color = self.seleccion.color(ses, numero)
+        gama = self.seleccion.gama(ses, numero)
+        if recorte is not None and gama is not None and recorte.gama != gama:  # Su gama cambió (al quitar otras vueltas o a mano)
+            recorte.gama = gama
         return recorte
 
     def vueltas_cambiadas(self) -> None:
@@ -601,9 +608,9 @@ class ConjuntoSesiones:
         """Carga un archivo (CSV o .xrk); devuelve None si ya estaba cargado. Lanza OSError/ValueError si no se puede leer."""
         if any(s.ruta == Path(ruta).resolve() for s in self._sesiones):
             return None
-        usados = {s.color for s in self._sesiones}
-        color = next((c for c in self._colores if c not in usados), self._colores[len(self._sesiones) % len(self._colores)])
-        ses = abrir_sesion(ruta, color)
+        usadas = [s.gama for s in self._sesiones]
+        gama = next((g for g in self._gamas if g not in usadas), self._gamas[len(self._sesiones) % len(self._gamas)])
+        ses = abrir_sesion(ruta, gama)
         self._reconocer_circuito(ses)
         self._sesiones.append(ses)
         self.recalcular()

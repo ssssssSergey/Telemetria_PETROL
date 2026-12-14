@@ -28,7 +28,7 @@ class Analizador(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
         self._circuitos = BaseCircuitos.cargar(archivo_circuitos())  # Circuitos guardados (meta y sectores): se reconocen al abrir una sesión con GPS
-        self._conjunto = ConjuntoSesiones(estilo.COLORES_SESION, estilo.COLORES_VUELTA, self._circuitos)
+        self._conjunto = ConjuntoSesiones(estilo.GAMAS_SESION, estilo.GAMAS_VUELTA, self._circuitos)
         self._disposicion = Disposicion(estilo.MAX_CANALES_POR_GRAFICA)  # Qué canal va en qué gráfica
         self._escalas = Escalas()          # Escala vertical de cada canal
         self._medicion = Medicion()        # Marcas A y B
@@ -104,6 +104,7 @@ class Analizador(QtWidgets.QMainWindow):
         p.escalaPedida.connect(self.pedir_escala)
         p.matematicosPedidos.connect(self.abrir_matematicos)
         p.perfilPedido.connect(self.abrir_perfil)
+        p.gamaElegida.connect(self.poner_gama_sesion)
         z.cursorMovido.connect(self._mover_cursor)
         z.rangoCambiado.connect(lambda _a, _b: self._actualizar_estadisticas())
         z.clicMedir.connect(self.poner_marca)
@@ -125,6 +126,7 @@ class Analizador(QtWidgets.QMainWindow):
         ci.sectoresQuitados.connect(self.quitar_sectores)
         ci.circuitoGuardado.connect(self.guardar_circuito)
         ci.vueltasRestauradas.connect(self.restaurar_vueltas)
+        ci.gamaVuelta.connect(self.poner_gama_vuelta)
         ci.aviso.connect(lambda texto: self.statusBar().showMessage(texto, 8000))
         self._pestanas.currentChanged.connect(self._cambio_pestana)
         QtGui.QShortcut(QtGui.QKeySequence("Space"), self).activated.connect(c.alternar_fijar)
@@ -186,6 +188,16 @@ class Analizador(QtWidgets.QMainWindow):
     def _mostrar_canal_inicial(self) -> None:
         for c in self._conjunto.canal_inicial():
             self._disposicion.anadir(c)
+
+    def poner_gama_sesion(self, ses, gama) -> None:
+        """Colores de una sesión: su gama (un tono por canal de cada gráfica) o un color único."""
+        ses.gama = gama
+        QtCore.QTimer.singleShot(0, self._refrescar)  # Tras cerrarse el menú, que cuelga de la fila que se va a rehacer
+
+    def poner_gama_vuelta(self, ses, numero: int, gama) -> None:
+        """Colores de una vuelta comparada."""
+        if self._conjunto.seleccion.poner_gama(ses, numero, gama):
+            self._refrescar(sesiones=False)
 
     def cambiar_visible(self, ses, visible: bool) -> None:
         ses.visible = visible

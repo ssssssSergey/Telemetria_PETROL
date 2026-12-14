@@ -90,8 +90,21 @@ ANALIZADOR  (paquete analisis/)
     * Qué canal va en qué gráfica: en "Canales mostrados", cada canal tiene un
       selector "Gráfica" (1, 2... o "Nueva"). Hasta 4 canales por gráfica; el
       primero usa el eje izquierdo y los demás ejes a la derecha, cada uno con
-      su escala. Como el color es el de la sesión, los canales de una misma
-      gráfica se distinguen por el tipo de línea (continua, rayas, puntos...).
+      su escala. Cada canal de una gráfica lleva un tono de la gama de la
+      sesión (o vuelta) y además su tipo de línea (continua, rayas, puntos...).
+    * Colores (gamas): cada sesión, y cada vuelta comparada, tiene una gama
+      de colores, una familia de tonos parecidos. En una gráfica, el primer
+      canal va con el primer tono, el segundo canal con el segundo, etc. Así,
+      con TPS y freno en la misma gráfica y dos vueltas, una vuelta se ve en
+      rojo y naranja (gama cálida) y la otra en morado y azul (gama fría).
+      Gamas predefinidas: cálida, fría, verdes, rosas, azules y tierra; o un
+      color único (todos los canales igual, se distinguen por la línea).
+      Se cambian con un clic en la muestra de colores de la sesión (Sesiones
+      cargadas) o con clic derecho en una vuelta marcada de la pestaña
+      "Circuito". El mapa, el histograma, la dispersión y las tablas usan el
+      primer tono (el color base). Las gamas están en analisis/colores.py y el
+      orden en que se reparten en GAMAS_SESION / GAMAS_VUELTA de
+      analisis/estilo.py.
     * Escala vertical: botón "Escala" de cada canal -> automática (se ajusta
       a lo que se ve) o mínimo y máximo fijos.
   - Perfil de rodada: cada sesión tiene un botón "Perfil" (pasa a "Perfil ✓"

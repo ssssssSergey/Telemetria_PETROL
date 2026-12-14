@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .circuito import Vuelta
+from .colores import Gama
 
 if TYPE_CHECKING:
     from .sesion import Sesion
@@ -132,11 +133,11 @@ class AnalisisVueltas:
 
 
 class SeleccionVueltas:
-    """Qué vueltas se comparan en las gráficas (con su color). Sin ninguna elegida, las gráficas muestran las sesiones enteras."""
+    """Qué vueltas se comparan en las gráficas (con su gama de color). Sin ninguna elegida, las gráficas muestran las sesiones enteras."""
 
-    def __init__(self, colores: list[str]):
-        self._colores = colores
-        self._elegidas: list[tuple["Sesion", int, str]] = []  # (sesión, número de vuelta, color), en el orden en que se eligieron
+    def __init__(self, gamas: list[Gama]):
+        self._gamas = gamas
+        self._elegidas: list[tuple["Sesion", int, Gama]] = []  # (sesión, número de vuelta, gama), en el orden en que se eligieron
 
     def __iter__(self):
         return iter([(s, n) for s, n, _ in self._elegidas])
@@ -153,13 +154,26 @@ class SeleccionVueltas:
     def contiene(self, ses: "Sesion", numero: int) -> bool:
         return self._indice(ses, numero) is not None
 
-    def color(self, ses: "Sesion", numero: int) -> str | None:
+    def gama(self, ses: "Sesion", numero: int) -> Gama | None:
         i = self._indice(ses, numero)
         return self._elegidas[i][2] if i is not None else None
 
-    def _color_libre(self) -> str:
-        usados = {c for _, _, c in self._elegidas}
-        return next((c for c in self._colores if c not in usados), self._colores[len(self._elegidas) % len(self._colores)])
+    def color(self, ses: "Sesion", numero: int) -> str | None:
+        """Color base de la vuelta (primer tono de su gama)."""
+        g = self.gama(ses, numero)
+        return g.base if g else None
+
+    def poner_gama(self, ses: "Sesion", numero: int, gama: Gama) -> bool:
+        """Cambia la gama de una vuelta elegida. Devuelve False si la vuelta no está elegida."""
+        i = self._indice(ses, numero)
+        if i is None:
+            return False
+        self._elegidas[i] = (ses, numero, gama)
+        return True
+
+    def _gama_libre(self) -> Gama:
+        usadas = [g for _, _, g in self._elegidas]
+        return next((g for g in self._gamas if g not in usadas), self._gamas[len(self._elegidas) % len(self._gamas)])
 
     def alternar(self, ses: "Sesion", numero: int) -> bool:
         """Elige o quita una vuelta. Devuelve True si queda elegida."""
@@ -167,7 +181,7 @@ class SeleccionVueltas:
         if i is not None:
             del self._elegidas[i]
             return False
-        self._elegidas.append((ses, numero, self._color_libre()))
+        self._elegidas.append((ses, numero, self._gama_libre()))
         return True
 
     def elegir(self, ses: "Sesion", numeros: list[int]) -> None:
@@ -175,11 +189,11 @@ class SeleccionVueltas:
         self._elegidas = [e for e in self._elegidas if e[0] is not ses or e[1] in numeros]
         for n in numeros:
             if not self.contiene(ses, n):
-                self._elegidas.append((ses, n, self._color_libre()))
+                self._elegidas.append((ses, n, self._gama_libre()))
 
     def solo(self, ses: "Sesion", numero: int) -> None:
         """Deja elegida únicamente esta vuelta."""
-        self._elegidas = [(ses, numero, self._colores[0])]
+        self._elegidas = [(ses, numero, self._gamas[0])]
 
     def limpiar(self) -> None:
         self._elegidas = []

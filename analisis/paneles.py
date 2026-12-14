@@ -129,6 +129,7 @@ class PanelLateral(QtWidgets.QWidget):
     escalaPedida = QtCore.pyqtSignal(str)
     matematicosPedidos = QtCore.pyqtSignal()
     perfilPedido = QtCore.pyqtSignal(object)  # La sesión cuyo perfil de rodada se quiere ver o editar
+    gamaElegida = QtCore.pyqtSignal(object, object)  # (sesión, gama nueva)
 
     def __init__(self):
         super().__init__()
@@ -186,14 +187,16 @@ class PanelLateral(QtWidgets.QWidget):
     def mostrar_sesiones(self, conjunto: ConjuntoSesiones) -> None:
         vaciar(self._caja_sesiones)
         for s in conjunto:
-            self._caja_sesiones.addWidget(FilaSesion(s, self.sesionQuitada.emit, self.sesionVisible.emit, self.perfilPedido.emit))
+            self._caja_sesiones.addWidget(FilaSesion(s, self.sesionQuitada.emit, self.sesionVisible.emit, self.perfilPedido.emit,
+                                                     self.gamaElegida.emit))
         self._caja_sesiones.addStretch(1)
 
     def mostrar_canales(self, conjunto: ConjuntoSesiones, disposicion: Disposicion, escalas: Escalas) -> None:
         vaciar(self._caja_mostrados)
         visibles, mostrados = conjunto.visibles, disposicion.canales
         self._filas_mostrados = {c: FilaCanalMostrado(c, visibles, len(disposicion), disposicion.grafica_de(c), escalas.de(c),
-                                                      self.canalQuitado.emit, self.canalMovido.emit, self.escalaPedida.emit)
+                                                      self.canalQuitado.emit, self.canalMovido.emit, self.escalaPedida.emit,
+                                                      disposicion.graficas[disposicion.grafica_de(c)].index(c))
                                  for c in mostrados}
         for fila in self._filas_mostrados.values():
             self._caja_mostrados.addWidget(fila)
@@ -496,7 +499,8 @@ class ZonaGraficas(QtWidgets.QWidget):
     def poner_cursor(self, conjunto: ConjuntoSesiones, x: float, abscisa: Abscisa = TIEMPO) -> None:
         dibujadas = [s for s in conjunto.visibles if abscisa.valores(s) is not None]  # Las que no se dibujan, tampoco salen en la leyenda
         for g in self._graficas:
-            g.poner_cursor(x, {c: [(s.color, conjunto.formatear(c, s.valor_en(c, x, abscisa))) for s in dibujadas] for c in g.canales})
+            g.poner_cursor(x, {c: [(s.gama.tono(i), conjunto.formatear(c, s.valor_en(c, x, abscisa))) for s in dibujadas]
+                               for i, c in enumerate(g.canales)})
 
     def poner_vueltas(self, lineas: list[tuple[float, str]]) -> None:
         """Líneas de cambio de vuelta (posición X, rótulo) en todas las gráficas; se conservan al reconstruirlas."""

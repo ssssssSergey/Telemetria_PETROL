@@ -11,6 +11,7 @@ from comun.estilo import barra_titulo
 from . import estilo
 from .circuito import DISTANCIA_MAX_LINEA, LineaCruce, proyectar
 from .mapa import GraficaMapa, GraficaTiemposVuelta, LineaMapa, Traza
+from .widgets import menu_gamas
 from .sesion import Abscisa, ConjuntoSesiones, TIEMPO, formato_distancia, formato_tiempo
 
 ANCHO_TABLA = 580          # Ancho inicial de la columna izquierda (tabla y gráfica de tiempos); se puede cambiar arrastrando el divisor
@@ -43,6 +44,7 @@ class PestanaCircuito(QtWidgets.QWidget):
     circuitoGuardado = QtCore.pyqtSignal()
     vueltasRestauradas = QtCore.pyqtSignal()
     aviso = QtCore.pyqtSignal(str)                        # Texto para la barra de estado
+    gamaVuelta = QtCore.pyqtSignal(object, int, object)   # (sesión, número, gama): colores de una vuelta comparada
 
     def __init__(self):
         super().__init__()
@@ -80,6 +82,8 @@ class PestanaCircuito(QtWidgets.QWidget):
         self._tabla.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._tabla.itemChanged.connect(self._casilla_cambiada)
         self._tabla.cellDoubleClicked.connect(self._doble_clic)
+        self._tabla.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)  # Clic derecho: colores de la vuelta
+        self._tabla.customContextMenuRequested.connect(self._menu_vuelta)
         col.addWidget(self._tabla, 1)
         self._resumen = QtWidgets.QLabel("")
         self._resumen.setTextFormat(Qt.TextFormat.RichText)
@@ -238,6 +242,7 @@ class PestanaCircuito(QtWidgets.QWidget):
         casilla.setData(Qt.ItemDataRole.UserRole, (ses, datos.numero))
         if elegida:
             casilla.setBackground(QtGui.QColor(conjunto.seleccion.color(ses, datos.numero)))
+            casilla.setToolTip(f"Colores: {conjunto.seleccion.gama(ses, datos.numero).nombre}\nClic derecho para cambiarlos")
         t.setItem(i, 0, casilla)
         mejor = a.mejor is not None and datos is a.mejor
         dif = a.diferencia(datos)
@@ -391,6 +396,22 @@ class PestanaCircuito(QtWidgets.QWidget):
         datos = item.data(Qt.ItemDataRole.UserRole)
         if datos is not None:  # Se avisa tras volver al bucle de eventos: la ventana rehace la tabla y no debe hacerlo dentro de esta señal
             QtCore.QTimer.singleShot(0, lambda: self.vueltaAlternada.emit(*datos))
+
+    def _menu_vuelta(self, pos: QtCore.QPoint) -> None:
+        """Clic derecho en una vuelta: elegir su gama de colores (solo si está marcada para comparar)."""
+        item = self._tabla.itemAt(pos)
+        datos = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if datos is None or self._conjunto is None:
+            return
+        ses, numero = datos
+        gama = self._conjunto.seleccion.gama(ses, numero)
+        donde = self._tabla.viewport().mapToGlobal(pos)
+        if gama is None:
+            menu = QtWidgets.QMenu(self)
+            menu.addAction("Marca la vuelta para compararla y elegir sus colores").setEnabled(False)
+            menu.exec(donde)
+            return
+        menu_gamas(self, gama, lambda g: QtCore.QTimer.singleShot(0, lambda: self.gamaVuelta.emit(ses, numero, g))).exec(donde)
 
     def _doble_clic(self, fila: int, columna: int) -> None:
         item = self._tabla.item(fila, columna)
