@@ -420,10 +420,17 @@ class SesionCSV(Sesion):
                 textos[nombre] = col
         return numericas, textos
 
+    # Unidad de la columna t: el firmware la envía en décimas de segundo; los CSV anteriores a diciembre de 2026, en milisegundos.
+    # Se distingue por el paso entre muestras: a 5 Hz son 2 décimas o 200 ms (se cambia de unidad a partir de PASO_MINIMO_MS).
+    PASO_MINIMO_MS = 20
+
     def _eje_tiempo(self, t, trx, n) -> np.ndarray:
-        """Usa t (ms de la STM32); si no sirve, t_rx; si tampoco, el número de muestra (y deja un aviso)."""
+        """Usa t (décimas de segundo de la STM32, o ms en los CSV antiguos); si no sirve, t_rx; si tampoco, el número de muestra (y deja un aviso)."""
         if t is not None and len(t) > 1 and not np.isnan(t).any() and np.all(np.diff(t) >= 0):
-            return (t - t[0]) / 1000.0
+            pasos = np.diff(t)
+            paso = float(np.median(pasos[pasos > 0])) if (pasos > 0).any() else 0.0
+            divisor = 1000.0 if paso >= self.PASO_MINIMO_MS else 10.0
+            return (t - t[0]) / divisor
         motivo = "no hay columna t" if t is None else "t no es creciente (¿se reinició la STM32?) o tiene huecos"
         segundos = self._segundos_desde_trx(trx)
         if segundos is not None:

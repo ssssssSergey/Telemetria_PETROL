@@ -18,6 +18,7 @@ class Canal:
     nombre: str = ""              # Texto legible (lo usa el dashboard en las casillas)
     unidad: str = ""
     decimales: int | None = None  # None = automático (entero si lo es, si no 2 decimales)
+    escala: float = 1.0           # Factor que pasa el valor recibido a la unidad que se muestra (p. ej. 0.1: décimas de segundo → s)
 
     @property
     def etiqueta(self) -> str:
@@ -33,6 +34,7 @@ class Canal:
         """Valor como texto. «entero» fuerza 0 decimales (True) o 2 (False); None = decidir por el valor."""
         if valor is None or not math.isfinite(valor):
             return "—"
+        valor = valor * self.escala
         if self.decimales is not None:
             decimales = self.decimales
         else:
@@ -54,6 +56,7 @@ _CATALOGO = {c.clave: c for c in (
     Canal("ROLL", "Inclinación", "º", 1),
     Canal("P_FRENOS", "Presión freno", "bar", 1),
     Canal("Latencia", "Latencia", "ms", 0),
+    Canal("t", "Tiempo desde el arranque", "s", 1, escala=0.1),  # El firmware lo envía en décimas de segundo
 )}
 
 

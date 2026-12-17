@@ -243,7 +243,9 @@ ANALIZADOR  (paquete analisis/)
     dibujan solo algunos, pero el ajuste usa siempre todos.
   - Pestaña "Informe de canales": mínimo, máximo y media de cada canal, de
     toda la sesión o solo del tramo con zoom.
-  - Eje de tiempo de un CSV: usa la columna t (ms de la STM32); si no es
+  - Eje de tiempo de un CSV: usa la columna t de la STM32 (en décimas de
+    segundo; los CSV antiguos, en ms: se distingue sola por el paso entre
+    muestras); si no es
     válida usa t_rx; si tampoco, el número de muestra (y lo avisa en la barra
     inferior).
   - CSV con GPS (para cuando tu sistema grabe la posición): si el CSV trae
@@ -255,7 +257,7 @@ ANALIZADOR  (paquete analisis/)
     usa un circuito guardado) y las vueltas salen de cruzarla. Las posiciones
     (0, 0) o vacías se toman como "sin fix". Para otros nombres, añade el par
     a CANALES_POSICION en comun/canales.py. Hace falta un eje de tiempo real
-    (la columna t en ms, o t_rx): con el número de muestra no hay mapa.
+    (la columna t, o t_rx): con el número de muestra no hay mapa.
   - Archivos .xrk de RaceStudio3 / AiM: se abren como una sesión más y todo lo
     anterior funciona igual (gráficas, distancia, medidas, histograma,
     dispersión, matemáticos, perfil, informe PDF). Cómo se interpretan:
