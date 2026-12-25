@@ -47,6 +47,10 @@ GRABADOR / DASHBOARD  (paquete dashboard/)
     aguja, marcha, luces de cambio) y panel "Variables recibidas" con una
     casilla por cada variable que llegue (se crean solas, con su mini gráfica
     si así se configura).
+  - Latencia total (LAT_TOTAL, en ms): si el mensaje trae HORA (hora del día en
+    la moto, en ms; 0 = sin sincronizar), se resta de la hora de llegada al PC.
+    El PC debe tener el reloj en hora y en la misma zona horaria que la moto;
+    si sale negativa, alguno de los dos relojes está mal.
   - Estado en la cabecera, en forma de etiquetas: EN VIVO / SIN DATOS / SIN
     CONEXIÓN, más GRABANDO mientras se graba. Si se cae internet, aparece una
     barra roja de aviso debajo de la cabecera (reintenta solo).

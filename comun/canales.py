@@ -56,6 +56,7 @@ _CATALOGO = {c.clave: c for c in (
     Canal("ROLL", "Inclinación", "º", 1),
     Canal("P_FRENOS", "Presión freno", "bar", 1),
     Canal("Latencia", "Latencia", "ms", 0),
+    Canal("LAT_TOTAL", "Latencia total", "ms", 0),  # La calcula el dashboard: de la toma de datos en la moto a la llegada al PC
     Canal("t", "Tiempo desde el arranque", "s", 1, escala=0.1),  # El firmware lo envía en décimas de segundo
 )}
 

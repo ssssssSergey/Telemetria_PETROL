@@ -24,6 +24,15 @@ def aplanar(datos: dict) -> dict:
     return plano
 
 
+def latencia_total(hora_moto: int, llegada: datetime) -> int:
+    """Milisegundos entre la toma de datos en la moto y la llegada al PC (los dos relojes, en la misma zona horaria).
+
+    Puede salir negativa si los relojes no están bien puestos en hora: no se corrige, para que se note.
+    """
+    hora_pc = (llegada.hour * 3600 + llegada.minute * 60 + llegada.second) * 1000 + llegada.microsecond // 1000
+    return (hora_pc - hora_moto + 43_200_000) % 86_400_000 - 43_200_000  # ±12 h: válido también al pasar la medianoche
+
+
 class FuenteMQTT(QtCore.QObject):
     datoRecibido = QtCore.pyqtSignal(float, object)  # (segundos desde el primer mensaje, fila)
     estadoConexion = QtCore.pyqtSignal(object)       # None = conectado; (título, detalle) = problema
@@ -87,6 +96,7 @@ class FuenteMQTT(QtCore.QObject):
                                               "Comprueba la conexión a internet. Reintentando automáticamente..."))
 
     def _al_recibir(self, client, userdata, msg):
+        llegada = datetime.now()  # Lo primero: hora de llegada, antes de procesar nada
         try:
             datos = json.loads(msg.payload.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
@@ -96,7 +106,10 @@ class FuenteMQTT(QtCore.QObject):
             print(f"Payload sin variables en {msg.topic}")
             return
         fila = aplanar(datos)
-        fila["t_rx"] = datetime.now().isoformat(timespec="milliseconds")  # Hora de recepción en el PC
+        fila["t_rx"] = llegada.isoformat(timespec="milliseconds")  # Hora de recepción en el PC
+        hora = fila.pop("HORA", 0)  # Hora del día en la moto al tomar los datos [ms]; 0 = sin sincronizar
+        if hora:
+            fila["LAT_TOTAL"] = latencia_total(hora, llegada)
         ahora = time.monotonic()
         if self._t0 is None:
             self._t0 = ahora
